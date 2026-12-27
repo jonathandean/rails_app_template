@@ -275,8 +275,9 @@ RSpec.describe "template.rb" do
     end
 
     it "does not reinstall what `rails new` already set up" do
-      installed = %w[app/javascript/controllers/index.js config/cache.yml config/queue.yml db/cable_schema.rb]
-      expect(install_commands({}, installed.to_h { |f| [f, ""] })).to be_empty
+      installed = %w[app/javascript/controllers/index.js config/cache.yml config/queue.yml]
+      files = installed.to_h { |f| [f, ""] }.merge("config/cable.yml" => "adapter: solid_cable\n")
+      expect(install_commands({}, files)).to be_empty
     end
 
     describe "queue and cable schemas under PostgreSQL's SQL schema format" do
@@ -304,6 +305,10 @@ RSpec.describe "template.rb" do
       it "leaves other databases alone" do
         expect(patched_database_yml(postgres: false)).to eq(database_yml)
       end
+    end
+
+    it "installs Solid Cable over the default Redis config" do
+      expect(install_commands({}, "config/cable.yml" => "adapter: redis\n")).to include(solid.last)
     end
 
     context "when the app was generated without those gems" do

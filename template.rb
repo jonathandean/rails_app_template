@@ -353,7 +353,8 @@ after_bundle do
   if app_uses.("solid_queue") && !sidekiq && !File.exist?("config/queue.yml")
     run "bin/rails solid_queue:install"
   end
-  if app_uses.("solid_cable") && !File.exist?("db/cable_schema.rb")
+  # Checks cable.yml because single-database apps move db/cable_schema.rb into a migration
+  if app_uses.("solid_cable") && !(File.exist?("config/cable.yml") && File.read("config/cable.yml").include?("solid_cable"))
     run "bin/rails solid_cable:install"
   end
 
