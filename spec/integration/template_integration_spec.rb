@@ -17,6 +17,7 @@ require "tmpdir"
 require "fileutils"
 require "timeout"
 require "bundler"
+require "yaml"
 
 RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ? "Set RUN_INTEGRATION=1 to run" : false) do
   let(:template_path) { File.expand_path("../../template.rb", __dir__) }
@@ -163,7 +164,7 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
     end
   end
 
-  shared_examples "a generated app" do |gemfile_includes:, gemfile_excludes:, files_present:|
+  shared_examples "a generated app" do |gemfile_includes:, gemfile_excludes:, files_present:, react: false|
     it "generates, boots, loads routes, and passes zeitwerk:check" do
       generate_app(app_name, rails_flags: rails_flags, answers: answers) do |app, stdout, stderr, status|
         aggregate_failures do
@@ -175,6 +176,25 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
           gemfile_excludes.each { |g| expect(gemfile).not_to include(g) }
 
           files_present.each { |f| expect(File.exist?(File.join(app, f))).to be(true), "expected #{f} to exist" }
+
+          setup = File.read(File.join(app, "bin/setup"))
+          workflow = YAML.load_file(File.join(app, ".github/workflows/ci.yml"))
+          test_steps = workflow.fetch("jobs").fetch("test").fetch("steps")
+          dockerfile = File.read(File.join(app, "Dockerfile"))
+          if react
+            expect(setup).to match(/system! "npm", "ci".*bin\/rails db:prepare/m)
+            expect(test_steps.last(3)).to match([
+              a_hash_including("uses" => "actions/setup-node@v4"),
+              a_hash_including("run" => "npm ci"),
+              a_hash_including("name" => "Run tests")
+            ])
+            expect(dockerfile).to include("AS node", "COPY --from=node", "COPY package.json package-lock.json ./")
+            expect(dockerfile).to match(/RUN npm ci --include=dev.*RUN .*assets:precompile/m)
+          else
+            expect(setup).not_to include("npm")
+            expect(test_steps).not_to include(a_hash_including("run" => "npm ci"))
+            expect(dockerfile).not_to include("npm", "AS node")
+          end
 
           # Default Gemfile already ships bundler-audit; ensure no duplicate line.
           expect(gemfile.scan(/^\s*gem ["']bundler-audit["']/).size).to be <= 1
@@ -263,6 +283,7 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
     let(:rails_flags) { "--css=tailwind --skip-system-test --skip-hotwire --skip-jbuilder" }
 
     include_examples "a generated app",
+      react: true,
       gemfile_includes: %w[inertia_rails vite_rails dotenv-rails mission_control-jobs],
       gemfile_excludes: %w[view_component lookbook sidekiq omniauth-auth0],
       files_present: ["bin/cli", "bin/ci", "vite.config.ts"]
@@ -302,6 +323,7 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
     let(:rails_flags) { "--database=postgresql --css=tailwind --skip-system-test --skip-hotwire --skip-jbuilder" }
 
     include_examples "a generated app",
+      react: true,
       gemfile_includes: %w[inertia_rails vite_rails rspec-rails mission_control-jobs],
       gemfile_excludes: %w[view_component sidekiq omniauth-auth0],
       files_present: ["bin/cli", "bin/ci", "vite.config.ts"]

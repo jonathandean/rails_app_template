@@ -278,6 +278,46 @@ else
   end
 end
 
+if use_react
+  node_version = File.read(".node-version").strip if File.exist?(".node-version")
+  node_version = "24" if node_version.to_s.empty?
+
+  insert_into_file "bin/setup", "  system! \"npm\", \"ci\"\n",
+    after: "  system(\"bundle check\") || system!(\"bundle install\")\n"
+
+  ci_workflow = ".github/workflows/ci.yml"
+  test_step = /^      - name: Run (?:tests|System Tests)$/
+  if File.exist?(ci_workflow) && File.read(ci_workflow).match?(test_step)
+    insert_into_file ci_workflow, <<~YAML.gsub(/^(?=.)/, "      ") + "\n", before: test_step
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: #{node_version.inspect}
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci
+    YAML
+  end
+
+  if File.exist?("Dockerfile")
+    insert_into_file "Dockerfile", " libssl-dev", after: /^    apt-get install --no-install-recommends -y .*\blibyaml-dev\b/
+    insert_into_file "Dockerfile", <<~DOCKER, after: /^ARG RUBY_VERSION=.*\n/
+      ARG NODE_VERSION=#{node_version.delete_prefix("v")}
+      FROM docker.io/library/node:${NODE_VERSION}-bookworm-slim AS node
+
+    DOCKER
+    insert_into_file "Dockerfile", <<~DOCKER, before: "# Copy application code\n"
+      COPY --from=node /usr/local/ /opt/node/
+      ENV PATH=/opt/node/bin:$PATH
+      COPY package.json package-lock.json ./
+      RUN npm ci --include=dev
+
+    DOCKER
+    insert_into_file "Dockerfile", "RUN rm -rf node_modules\n\n", before: "# Final stage for app image\n"
+  end
+end
+
 after_bundle do
   # `rails new --skip-bundle` adds these gems to the Gemfile but never runs their installers
   app_uses = ->(name) { File.exist?("Gemfile") && File.read("Gemfile").match?(/^\s*gem ["']#{name}["']/) }
