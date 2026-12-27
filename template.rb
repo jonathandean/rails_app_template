@@ -282,6 +282,9 @@ else
 end
 
 after_bundle do
+  # Define root before inertia:install so it skips adding a duplicate root 'inertia_example#index'.
+  route "root to: 'home#index'"
+
   # This needs to be first or all other run/generate commands will fail with "No such file or directory [...]config/vite.json"
   if use_react
     run "vite install"
@@ -355,7 +358,6 @@ after_bundle do
 
   # Example pages
   generate "controller Home index"
-  route "root to: 'home#index'"
 
   nav_markup = if use_react
  <<-EOS
