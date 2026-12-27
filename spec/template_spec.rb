@@ -855,6 +855,52 @@ RSpec.describe "template.rb" do
           a_string_including("t.string :auth0_id, null: false, index: { unique: true }")
         )
       end
+
+      it "requires ostruct in ApplicationController for current_user_info" do
+        prepend = h.actions_of(:prepend_to_file).find { |a| a.args.first == "app/controllers/application_controller.rb" }
+        expect(prepend).not_to be_nil
+        expect(prepend.args[1]).to include('require "ostruct"')
+      end
+
+      it "writes a Minitest UserControllerTest covering unauthenticated and authenticated requests" do
+        h_with_test = TemplateHarness.new(base_answers.merge(auth0_answers))
+        h_with_test.apply(template_path, seed_files: { "test/controllers/user_controller_test.rb" => "" })
+        created = h_with_test.actions_of(:create_file).find { |a| a.args.first == "test/controllers/user_controller_test.rb" }
+        expect(created).not_to be_nil
+        expect(created.args[1]).to include("assert_redirected_to root_url")
+        expect(created.args[1]).to include("OmniAuth.config.test_mode = true")
+        expect(created.args[1]).to include("assert_response :success")
+        expect(h_with_test.has_created_file?("spec/requests/user_spec.rb")).to be false
+      end
+
+      it "does NOT create test/controllers/user_controller_test.rb when no Minitest file was generated" do
+        expect(h.has_created_file?("test/controllers/user_controller_test.rb")).to be false
+      end
+    end
+
+    context "when enabled with RSpec" do
+      subject(:h) { run_template(auth0_answers.merge(rspec: true)) }
+
+      it "writes an RSpec User request spec covering unauthenticated and authenticated requests" do
+        created = h.actions_of(:create_file).find { |a| a.args.first == "spec/requests/user_spec.rb" }
+        expect(created).not_to be_nil
+        expect(created.args[1]).to include("redirect_to(root_path)")
+        expect(created.args[1]).to include("OmniAuth.config.test_mode = true")
+        expect(created.args[1]).to include("have_http_status(:success)")
+        expect(h.has_created_file?("test/controllers/user_controller_test.rb")).to be false
+      end
+    end
+
+    context "when enabled with Minitest and --skip-test" do
+      subject(:h) do
+        harness = TemplateHarness.new(base_answers.merge(auth0_answers.merge(rspec: false)), skip_test: true)
+        harness.apply(template_path, seed_files: { "test/controllers/user_controller_test.rb" => "" })
+        harness
+      end
+
+      it "does NOT create test/controllers/user_controller_test.rb" do
+        expect(h.has_created_file?("test/controllers/user_controller_test.rb")).to be false
+      end
     end
 
     context "when enabled with guest users" do

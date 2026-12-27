@@ -443,6 +443,7 @@ AUTH0_DOMAIN="#{auth0_domain}"
     @current_user_info ||= OpenStruct.new session[:user_info]
   end
     EOS
+    prepend_to_file "app/controllers/application_controller.rb", "require \"ostruct\"\n\n"
     insert_into_file "app/controllers/application_controller.rb", application_controller_code, after: "ActionController::Base"
 
 
@@ -492,6 +493,67 @@ EOS
   include RequireLogin
     EOS
     insert_into_file "app/controllers/user_controller.rb", require_login_code, after: "ApplicationController"
+    if rspec
+      create_file "spec/requests/user_spec.rb", <<~RUBY, force: true
+        require "rails_helper"
+
+        RSpec.describe "Users", type: :request do
+          describe "GET /show" do
+            context "when not logged in" do
+              it "redirects to root" do
+                get "/user/show"
+                expect(response).to redirect_to(root_path)
+              end
+            end
+
+            context "when logged in" do
+              before do
+                OmniAuth.config.test_mode = true
+                OmniAuth.config.mock_auth[:auth0] = OmniAuth::AuthHash.new(
+                  "extra" => { "raw_info" => { "sub" => "auth0|test-user" } }
+                )
+                get "/auth/auth0/callback"
+              end
+
+              after do
+                OmniAuth.config.mock_auth[:auth0] = nil
+                OmniAuth.config.test_mode = false
+              end
+
+              it "returns http success" do
+                get "/user/show"
+                expect(response).to have_http_status(:success)
+              end
+            end
+          end
+        end
+      RUBY
+    elsif !options[:skip_test] && File.exist?("test/controllers/user_controller_test.rb")
+      create_file "test/controllers/user_controller_test.rb", <<~RUBY, force: true
+        require "test_helper"
+
+        class UserControllerTest < ActionDispatch::IntegrationTest
+          test "redirects to root when not logged in" do
+            get user_show_url
+            assert_redirected_to root_url
+          end
+
+          test "should get show when logged in" do
+            OmniAuth.config.test_mode = true
+            OmniAuth.config.mock_auth[:auth0] = OmniAuth::AuthHash.new(
+              "extra" => { "raw_info" => { "sub" => "auth0|test-user" } }
+            )
+            get "/auth/auth0/callback"
+
+            get user_show_url
+            assert_response :success
+          ensure
+            OmniAuth.config.mock_auth[:auth0] = nil
+            OmniAuth.config.test_mode = false
+          end
+        end
+      RUBY
+    end
     template_login_button_code = <<-EOS
 
   <% if logged_in? %>
