@@ -66,7 +66,10 @@ class TemplateHarness
     require "tmpdir"
     Dir.mktmpdir("template_harness_") do |dir|
       Dir.chdir(dir) do
-        seed_files.each { |name, body| File.write(name, body) }
+        seed_files.each do |name, body|
+          FileUtils.mkdir_p(File.dirname(name))
+          File.write(name, body)
+        end
         instance_eval(content, template_path)
         run_after_bundle_blocks
       end

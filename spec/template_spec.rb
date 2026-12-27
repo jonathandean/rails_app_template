@@ -260,6 +260,10 @@ RSpec.describe "template.rb" do
         src = h.copied_files.find { |f| f[:dest] == "app/views/layouts/view_component_preview.html.erb" }
         expect(src[:src]).to include("importmaps")
       end
+
+      it "installs importmap when it has not been installed" do
+        expect(h.commands).to include("bin/rails importmap:install")
+      end
     end
 
     context "when using esbuild (not importmaps)" do
@@ -269,6 +273,10 @@ RSpec.describe "template.rb" do
         expect(h.has_copied_file?("app/views/layouts/view_component_preview.html.erb")).to be true
         src = h.copied_files.find { |f| f[:dest] == "app/views/layouts/view_component_preview.html.erb" }
         expect(src[:src]).to include("esbuild")
+      end
+
+      it "does not install importmap" do
+        expect(h.commands).not_to include("bin/rails importmap:install")
       end
     end
   end
@@ -1187,6 +1195,25 @@ RSpec.describe "template.rb" do
     it "uses importmaps layout" do
       src = h.copied_files.find { |f| f[:dest] == "app/views/layouts/view_component_preview.html.erb" }
       expect(src[:src]).to include("importmaps")
+    end
+
+    it "does not reinstall importmap over the Rails-generated Hotwire pins" do
+      harness = TemplateHarness.new(use_defaults: true)
+      harness.apply(template_path, seed_files: {
+        "config/importmap.rb" => <<~RUBY,
+          pin "application"
+          pin "@hotwired/turbo-rails", to: "turbo.min.js"
+          pin "@hotwired/stimulus", to: "stimulus.min.js"
+          pin "@hotwired/stimulus-loading", to: "stimulus-loading.js"
+          pin_all_from "app/javascript/controllers", under: "controllers"
+        RUBY
+        "app/javascript/application.js" => <<~JS
+          import "@hotwired/turbo-rails"
+          import "controllers"
+        JS
+      })
+
+      expect(harness.commands).not_to include("bin/rails importmap:install")
     end
 
     it "enables lograge in production" do
