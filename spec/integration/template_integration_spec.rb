@@ -241,6 +241,14 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
       end
     end
 
+    it "loads the production Redis adapter when Solid is skipped" do
+      generate_app("sidekiq_minimal", rails_flags: "--css=tailwind --skip-system-test --skip-solid", answers: answers) do |app, _stdout, stderr, status|
+        expect(status.exitstatus).to eq(0), stderr[-2000..]
+
+        expect(run_in_env(app, "production", "p ActionCable.server.pubsub.class")).to eq("ActionCable::SubscriptionAdapter::Redis")
+      end
+    end
+
     it "serves Sidekiq Web in development only" do
       generate_app("sidekiq_minimal", rails_flags: "--css=tailwind --skip-system-test", answers: answers) do |app, _stdout, stderr, status|
         expect(status.exitstatus).to eq(0), stderr[-2000..]
