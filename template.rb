@@ -505,10 +505,9 @@ EOS
     EOS
     insert_into_file "app/views/home/index.html.erb", template_login_button_code, after: "<p>Find me in app/views/home/index.html.erb</p>"
     user_link_code = <<-EOS
-
-  <li><%= link_to "User Info", "/user/show" %></li>
+        <li><%= link_to "User Info", "/user/show" %></li>
     EOS
-    insert_into_file "app/views/home/index.html.erb", user_link_code, after: "<ul>"
+    insert_into_file "app/views/home/index.html.erb", user_link_code, after: /<ul(?:\s[^>]*)?>\n/
     user_info_code = <<-EOS
 
   <div class="mt-8">
