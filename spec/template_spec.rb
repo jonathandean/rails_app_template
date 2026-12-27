@@ -257,10 +257,10 @@ RSpec.describe "template.rb" do
     context "when using importmaps" do
       subject(:h) { run_template(react: false, importmaps: true) }
 
-      it "copies importmaps layout template" do
+      it "copies the preview layout template" do
         expect(h.has_copied_file?("app/views/layouts/view_component_preview.html.erb")).to be true
         src = h.copied_files.find { |f| f[:dest] == "app/views/layouts/view_component_preview.html.erb" }
-        expect(src[:src]).to include("importmaps")
+        expect(src[:src]).to eq("templates/view_component_preview.html.erb")
       end
 
       it "installs importmap when it has not been installed" do
@@ -271,10 +271,10 @@ RSpec.describe "template.rb" do
     context "when using esbuild (not importmaps)" do
       subject(:h) { run_template(react: false, importmaps: false) }
 
-      it "copies esbuild layout template" do
+      it "copies the preview layout template" do
         expect(h.has_copied_file?("app/views/layouts/view_component_preview.html.erb")).to be true
         src = h.copied_files.find { |f| f[:dest] == "app/views/layouts/view_component_preview.html.erb" }
-        expect(src[:src]).to include("esbuild")
+        expect(src[:src]).to eq("templates/view_component_preview.html.erb")
       end
 
       it "does not install importmap" do
@@ -1115,7 +1115,7 @@ RSpec.describe "template.rb" do
 
     it "copies esbuild preview layout" do
       src = h.copied_files.find { |f| f[:dest] == "app/views/layouts/view_component_preview.html.erb" }
-      expect(src[:src]).to include("esbuild")
+      expect(src[:src]).to eq("templates/view_component_preview.html.erb")
     end
 
     it "does not generate rspec:install or User model" do
@@ -1293,7 +1293,7 @@ RSpec.describe "template.rb" do
 
     it "uses importmaps layout" do
       src = h.copied_files.find { |f| f[:dest] == "app/views/layouts/view_component_preview.html.erb" }
-      expect(src[:src]).to include("importmaps")
+      expect(src[:src]).to eq("templates/view_component_preview.html.erb")
     end
 
     it "does not reinstall importmap over the Rails-generated Hotwire pins" do

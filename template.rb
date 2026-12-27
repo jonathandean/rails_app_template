@@ -65,11 +65,7 @@ else
   create_file "app/components/.keep", ''
   # A layout for lookbook that loads tailwind for you, use it by adding `layout "view_component_preview"` to the preview controllers
   use_importmaps = yes_default?("Are you using importmaps? (Select no if using esbuild or other, yes if you made no selection or specified importmaps)", default: true, use_defaults: use_defaults)
-  if use_importmaps
-    copy_file "templates/view_component_preview_importmaps.html.erb", "app/views/layouts/view_component_preview.html.erb"
-  else
-    copy_file "templates/view_component_preview_esbuild.html.erb", "app/views/layouts/view_component_preview.html.erb"
-  end
+  copy_file "templates/view_component_preview.html.erb", "app/views/layouts/view_component_preview.html.erb"
 
   create_file "Procfile.dev", "css: bin/rails tailwindcss:watch\nweb: bin/rails server\n" unless use_cssbundling
 end
