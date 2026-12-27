@@ -395,56 +395,14 @@ RSpec.describe "template.rb" do
   # Sidekiq option
   # ---------------------------------------------------------------------------
   describe "Sidekiq option" do
-    context "when enabled with Mission Control Jobs (default)" do
-      subject(:h) { run_template(sidekiq: true, mission_control: true) }
+    context "when enabled" do
+      subject(:h) { run_template(sidekiq: true) }
 
       it "adds sidekiq gem" do
         expect(h).to have_gem("sidekiq")
       end
 
-      it "adds mission_control-jobs gem" do
-        expect(h).to have_gem("mission_control-jobs")
-      end
-
-      it "copies sidekiq initializer" do
-        expect(h.has_copied_file?("config/initializers/sidekiq.rb")).to be true
-      end
-
-      it "does NOT prepend sidekiq/web require to routes" do
-        prepended = h.actions_of(:prepend_to_file).find { |a| a.args.first == "config/routes.rb" && a.args[1].to_s.include?("sidekiq/web") }
-        expect(prepended).to be_nil
-      end
-
-      it "does NOT add Sidekiq::Web route" do
-        expect(h.has_route?("Sidekiq::Web")).to be false
-      end
-
-      it "adds Mission Control route" do
-        expect(h.has_route?("MissionControl::Jobs::Engine")).to be true
-      end
-
-      it "sets active_job queue_adapter to sidekiq" do
-        expect(h.has_environment?("queue_adapter = :sidekiq")).to be true
-      end
-
-      it "replaces the Solid Queue adapter Rails writes to production.rb" do
-        production_rb = "  config.active_job.queue_adapter = :solid_queue\n"
-        h.gsubbed_files.each do |a|
-          path, pattern, replacement = a.args
-          production_rb = production_rb.gsub(pattern, replacement) if path == "config/environments/production.rb"
-        end
-        expect(production_rb).to eq("  config.active_job.queue_adapter = :sidekiq\n")
-      end
-    end
-
-    context "when enabled with Sidekiq Web" do
-      subject(:h) { run_template(sidekiq: true, mission_control: false) }
-
-      it "adds sidekiq gem" do
-        expect(h).to have_gem("sidekiq")
-      end
-
-      it "does NOT add mission_control-jobs gem" do
+      it "does NOT add mission_control-jobs gem, which does not support Sidekiq" do
         expect(h).not_to have_gem("mission_control-jobs")
       end
 
@@ -458,8 +416,9 @@ RSpec.describe "template.rb" do
         expect(prepended.args[1]).to include("sidekiq/web")
       end
 
-      it "adds admin sidekiq route" do
-        expect(h.has_route?("Sidekiq::Web")).to be true
+      it "adds admin sidekiq route that is only open in development" do
+        route = h.routes.find { |r| r.include?("Sidekiq::Web") }
+        expect(route).to include("Rails.env.development?")
       end
 
       it "does NOT add Mission Control route" do
@@ -468,6 +427,15 @@ RSpec.describe "template.rb" do
 
       it "sets active_job queue_adapter to sidekiq" do
         expect(h.has_environment?("queue_adapter = :sidekiq")).to be true
+      end
+
+      it "replaces the Solid Queue adapter Rails writes to production.rb" do
+        production_rb = "  config.active_job.queue_adapter = :solid_queue\n"
+        h.gsubbed_files.each do |a|
+          path, pattern, replacement = a.args
+          production_rb = production_rb.gsub(pattern, replacement) if path == "config/environments/production.rb"
+        end
+        expect(production_rb).to eq("  config.active_job.queue_adapter = :sidekiq\n")
       end
     end
 
@@ -607,7 +575,7 @@ RSpec.describe "template.rb" do
     end
 
     context "when enabled with Sidekiq" do
-      subject(:h) { run_template(postgres: true, sidekiq: true, mission_control: true) }
+      subject(:h) { run_template(postgres: true, sidekiq: true) }
 
       it "uses the database-pg-sidekiq.yml.erb template for database.yml" do
         tmpl = h.templated_files.find { |f| f[:dest] == "config/database.yml" }
@@ -1044,7 +1012,6 @@ RSpec.describe "template.rb" do
         react: true,
         lograge: true,
         sidekiq: true,
-        mission_control: true,
         hashdiff: true,
         auth0: true,
         auth0_client_id: "cid",
@@ -1059,7 +1026,7 @@ RSpec.describe "template.rb" do
     end
 
     it "includes all expected gems" do
-      %w[inertia_rails vite_rails lograge sidekiq mission_control-jobs hashdiff omniauth-auth0 rspec-rails].each do |g|
+      %w[inertia_rails vite_rails lograge sidekiq hashdiff omniauth-auth0 rspec-rails].each do |g|
         expect(h).to have_gem(g), "expected gem #{g} to be present"
       end
     end
@@ -1188,20 +1155,8 @@ RSpec.describe "template.rb" do
       end
     end
 
-    context "with Sidekiq + Mission Control (React)" do
-      subject(:h) { run_template(react: true, sidekiq: true, mission_control: true) }
-
-      it "includes Jobs link in navigation" do
-        nav_insert = h.inserted_files.find do |a|
-          a.args.first.to_s.include?("home/index") &&
-            a.args[1].to_s.include?("Jobs")
-        end
-        expect(nav_insert).not_to be_nil
-      end
-    end
-
-    context "with Sidekiq + Sidekiq Web (React)" do
-      subject(:h) { run_template(react: true, sidekiq: true, mission_control: false) }
+    context "with Sidekiq (React)" do
+      subject(:h) { run_template(react: true, sidekiq: true) }
 
       it "includes Sidekiq link in navigation" do
         nav_insert = h.inserted_files.find do |a|
@@ -1224,8 +1179,8 @@ RSpec.describe "template.rb" do
       end
     end
 
-    context "with Sidekiq + Sidekiq Web (Hotwire)" do
-      subject(:h) { run_template(react: false, importmaps: true, sidekiq: true, mission_control: false) }
+    context "with Sidekiq (Hotwire)" do
+      subject(:h) { run_template(react: false, importmaps: true, sidekiq: true) }
 
       it "includes Sidekiq link in navigation" do
         nav_insert = h.inserted_files.find do |a|

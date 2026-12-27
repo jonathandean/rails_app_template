@@ -415,9 +415,11 @@ Sidekiq is very stable and uses the highly performant Redis database. It's an ex
 for background jobs in production. Rails 8 introduces Solid Queue as an alternative if you wish to use a database instead.
 Generally I would still recommend Sidekiq unless an additional Redis server is cost-prohibitive or difficult in some way.
 
-**WARNING**: add authorization checks to `config/routes.rb` for the sidekiq web UI at /jobs or remove it from the 
-production environment. This isn't configured securely by the template to start because we have no knowledge of your auth
-setup, if any.
+The job UI is [Sidekiq Web](https://github.com/sidekiq/sidekiq/wiki/Monitoring) at /admin/jobs, since Mission Control
+Jobs does not support Sidekiq.
+
+**WARNING**: Sidekiq Web is only reachable in development because we have no knowledge of your auth setup, if any. Add
+authorization checks to `config/routes.rb` before opening it in production.
 
 ## Structuring server-side code
 
