@@ -696,6 +696,12 @@ RSpec.describe "template.rb" do
       it "does NOT add guest_login route when guest is declined" do
         expect(h.has_route?("guest_login")).to be false
       end
+
+      it "adds a unique index on auth0_id" do
+        expect(h.inserted_files.map { |a| a.args[1] }).to include(
+          a_string_including("t.string :auth0_id, null: false, index: { unique: true }")
+        )
+      end
     end
 
     context "when enabled with guest users" do
@@ -719,6 +725,12 @@ RSpec.describe "template.rb" do
 
       it "adds guest_login route" do
         expect(h.has_route?("guest_login")).to be true
+      end
+
+      it "adds a unique index on the nullable auth0_id" do
+        expect(h.inserted_files.map { |a| a.args[1] }).to include(
+          a_string_including("t.string :auth0_id, null: true, index: { unique: true }")
+        )
       end
 
       it "sets auth0_id null: true in migration (allows null for guests)" do

@@ -428,7 +428,7 @@ AUTH0_DOMAIN="#{auth0_domain}"
     allow_guest_users = yes_default?("Do you want to support guest user accounts?", default: false, use_defaults: use_defaults)
     migration_code = <<-EOS
 
-      t.string :auth0_id, null: #{allow_guest_users ? 'true': 'false'}
+      t.string :auth0_id, null: #{allow_guest_users ? 'true': 'false'}, index: { unique: true }
     EOS
     if is_using_postgres
       insert_into_file migration_filename, ", id: :uuid", after: "create_table :users"
