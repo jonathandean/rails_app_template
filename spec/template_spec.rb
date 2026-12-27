@@ -538,6 +538,14 @@ RSpec.describe "template.rb" do
     it "does not add a second redis gem declaration" do
       expect(apply_with_cable(gemfile: %(gem "redis", "~> 5.0"\n))).not_to have_gem("redis")
     end
+
+    it "does not duplicate a parenthesized redis gem declaration" do
+      expect(apply_with_cable(gemfile: %(gem("redis", "~> 5.0")\n))).not_to have_gem("redis")
+    end
+
+    it "does not duplicate a redis gem declaration with extra spacing" do
+      expect(apply_with_cable(gemfile: %(gem   "redis", "~> 5.0"\n))).not_to have_gem("redis")
+    end
   end
 
   # ---------------------------------------------------------------------------

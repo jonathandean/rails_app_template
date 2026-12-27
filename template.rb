@@ -95,7 +95,7 @@ else
   gem 'mission_control-jobs'
 end
 
-app_uses = ->(name) { File.exist?("Gemfile") && File.read("Gemfile").match?(/^\s*gem ["']#{name}["']/) }
+app_uses = ->(name) { File.exist?("Gemfile") && File.read("Gemfile").match?(/^\s*gem(?:[ \t]+|[ \t]*\(\s*)["']#{name}["']/) }
 
 # The Solid Cable installer replaces Rails' initial Redis configuration.
 cable_config = "config/cable.yml"
