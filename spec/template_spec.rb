@@ -837,12 +837,18 @@ RSpec.describe "template.rb" do
       end
 
       it "writes a Minitest UserControllerTest covering unauthenticated and authenticated requests" do
-        created = h.actions_of(:create_file).find { |a| a.args.first == "test/controllers/user_controller_test.rb" }
+        h_with_test = TemplateHarness.new(base_answers.merge(auth0_answers))
+        h_with_test.apply(template_path, seed_files: { "test/controllers/user_controller_test.rb" => "" })
+        created = h_with_test.actions_of(:create_file).find { |a| a.args.first == "test/controllers/user_controller_test.rb" }
         expect(created).not_to be_nil
         expect(created.args[1]).to include("assert_redirected_to root_url")
         expect(created.args[1]).to include("OmniAuth.config.test_mode = true")
         expect(created.args[1]).to include("assert_response :success")
-        expect(h.has_created_file?("spec/requests/user_spec.rb")).to be false
+        expect(h_with_test.has_created_file?("spec/requests/user_spec.rb")).to be false
+      end
+
+      it "does NOT create test/controllers/user_controller_test.rb when no Minitest file was generated" do
+        expect(h.has_created_file?("test/controllers/user_controller_test.rb")).to be false
       end
     end
 
@@ -862,7 +868,7 @@ RSpec.describe "template.rb" do
     context "when enabled with Minitest and --skip-test" do
       subject(:h) do
         harness = TemplateHarness.new(base_answers.merge(auth0_answers.merge(rspec: false)), skip_test: true)
-        harness.apply(template_path)
+        harness.apply(template_path, seed_files: { "test/controllers/user_controller_test.rb" => "" })
         harness
       end
 

@@ -526,7 +526,7 @@ EOS
           end
         end
       RUBY
-    elsif !options[:skip_test]
+    elsif !options[:skip_test] && File.exist?("test/controllers/user_controller_test.rb")
       create_file "test/controllers/user_controller_test.rb", <<~RUBY, force: true
         require "test_helper"
 
