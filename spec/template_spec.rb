@@ -1220,6 +1220,19 @@ RSpec.describe "template.rb" do
   # Nav markup varies by stack
   # ---------------------------------------------------------------------------
   describe "home page navigation markup" do
+    { "Hotwire" => false, "React" => true }.each do |stack, react|
+      it "inserts the Auth0 User Info link inside the #{stack} navigation list" do
+        h = run_template(react: react, auth0: true, guest: false,
+          auth0_client_id: "", auth0_client_secret: "", auth0_domain: "")
+        home_inserts = h.inserted_files.select { |a| a.args.first == "app/views/home/index.html.erb" }
+        nav = home_inserts.find { |a| a.args[1].include?("<nav") }.args[1]
+        link = home_inserts.find { |a| a.args[1].include?("User Info") }
+
+        nav_with_link = nav.gsub(link.options.fetch(:after)) { |tag| tag + link.args[1] }
+        expect(nav_with_link).to match(%r{<ul\b[^>]*>\s*<li><%= link_to "User Info", "/user/show" %></li>})
+      end
+    end
+
     context "with React stack" do
       subject(:h) { run_template(react: true, sidekiq: false) }
 
