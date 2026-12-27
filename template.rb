@@ -282,6 +282,9 @@ else
 end
 
 after_bundle do
+  # `rails new --skip-bundle` adds these gems to the Gemfile but never runs their installers
+  app_uses = ->(name) { File.exist?("Gemfile") && File.read("Gemfile").match?(/^\s*gem ["']#{name}["']/) }
+
   # This needs to be first or all other run/generate commands will fail with "No such file or directory [...]config/vite.json"
   if use_react
     run "vite install"
@@ -296,6 +299,10 @@ after_bundle do
 
     if use_importmaps
       run "bin/rails importmap:install"
+
+      if app_uses.("turbo-rails") && !File.exist?("app/javascript/controllers/index.js")
+        run "bin/rails turbo:install stimulus:install"
+      end
     end
 
     if use_shadcn
@@ -337,6 +344,17 @@ after_bundle do
       generate "shadcn-ui toggle"
       generate "shadcn-ui tooltip"
     end
+  end
+
+  if app_uses.("solid_cache") && !File.exist?("config/cache.yml")
+    run "bin/rails solid_cache:install"
+  end
+  # Sidekiq is the job backend when chosen; installing Solid Queue would override it in production
+  if app_uses.("solid_queue") && !sidekiq && !File.exist?("config/queue.yml")
+    run "bin/rails solid_queue:install"
+  end
+  if app_uses.("solid_cable") && !File.exist?("db/cable_schema.rb")
+    run "bin/rails solid_cable:install"
   end
 
   if rspec

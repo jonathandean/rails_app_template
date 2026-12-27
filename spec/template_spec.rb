@@ -243,6 +243,52 @@ RSpec.describe "template.rb" do
   # ---------------------------------------------------------------------------
   # Importmaps sub-option (Hotwire path only)
   # ---------------------------------------------------------------------------
+  # Installers that `rails new --skip-bundle` leaves unrun
+  # ---------------------------------------------------------------------------
+  describe "installers skipped by `rails new --skip-bundle`" do
+    let(:gemfile) do
+      %w[turbo-rails stimulus-rails solid_cache solid_queue solid_cable].map { |g| %(gem "#{g}"\n) }.join
+    end
+    let(:hotwire) { "bin/rails turbo:install stimulus:install" }
+    let(:solid) { %w[solid_cache solid_queue solid_cable].map { |g| "bin/rails #{g}:install" } }
+
+    def install_commands(overrides = {}, files = {})
+      harness = TemplateHarness.new(base_answers.merge(overrides))
+      harness.apply(template_path, seed_files: { "Gemfile" => gemfile }.merge(files))
+      harness.commands.grep(/(turbo|solid_\w+):install/)
+    end
+
+    it "installs Hotwire and the Solid gems" do
+      expect(install_commands).to eq([hotwire, *solid])
+    end
+
+    it "installs only the Solid gems on the React path" do
+      expect(install_commands(react: true)).to eq(solid)
+    end
+
+    it "leaves Hotwire alone without importmaps" do
+      expect(install_commands(importmaps: false)).to eq(solid)
+    end
+
+    it "keeps Sidekiq as the job backend" do
+      expect(install_commands(sidekiq: true, mission_control: true)).to eq([hotwire, solid[0], solid[2]])
+    end
+
+    it "does not reinstall what `rails new` already set up" do
+      installed = %w[app/javascript/controllers/index.js config/cache.yml config/queue.yml db/cable_schema.rb]
+      expect(install_commands({}, installed.to_h { |f| [f, ""] })).to be_empty
+    end
+
+    context "when the app was generated without those gems" do
+      let(:gemfile) { %(# gem "solid_queue"\n) }
+
+      it "runs no installers" do
+        expect(install_commands).to be_empty
+      end
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   describe "importmaps sub-option (Hotwire path)" do
     context "when using importmaps" do
       subject(:h) { run_template(react: false, importmaps: true) }
