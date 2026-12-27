@@ -9,6 +9,8 @@
 #   harness.apply("template.rb")
 #   expect(harness).to have_gem("lograge")
 
+require "erb"
+
 class TemplateHarness
   # Structured action record
   Action = Struct.new(:type, :args, :options, :group, keyword_init: true)
@@ -40,12 +42,13 @@ class TemplateHarness
     "Node.js version"           => :node_version,
   }.freeze
 
-  attr_reader :actions
+  attr_reader :actions, :options
 
   # +answers+ is a Hash of symbol => value (Boolean for yes?/no?, String for ask).
   # Any prompt whose mapped symbol is absent from +answers+ raises.
-  def initialize(answers = {})
+  def initialize(answers = {}, options = {})
     @answers = answers
+    @options = options
     @actions = []
     @gem_group_stack = []
     @after_bundle_blocks = []
@@ -66,7 +69,10 @@ class TemplateHarness
     require "tmpdir"
     Dir.mktmpdir("template_harness_") do |dir|
       Dir.chdir(dir) do
-        seed_files.each { |name, body| File.write(name, body) }
+        seed_files.each do |name, body|
+          FileUtils.mkdir_p(File.dirname(name))
+          File.write(name, body)
+        end
         instance_eval(content, template_path)
         run_after_bundle_blocks
       end
@@ -108,7 +114,9 @@ class TemplateHarness
   end
 
   def template(src, dest = src, *_opts)
-    record(:template, [src, dest])
+    source = File.expand_path("../../#{src}", __dir__)
+    content = ERB.new(File.read(source), trim_mode: "-").result(binding)
+    record(:template, [src, dest, content])
   end
 
   def append_to_file(path, content = nil, *_opts, &block)
@@ -163,8 +171,8 @@ class TemplateHarness
     record(:generate, args)
   end
 
-  def run(command, *_opts)
-    record(:run, [command])
+  def run(command, options = {})
+    record(:run, [command], options)
   end
 
   def git(*args)
@@ -238,6 +246,10 @@ class TemplateHarness
 
   def templated_files
     actions_of(:template).map { |a| { src: a.args[0], dest: a.args[1] } }
+  end
+
+  def templated_content(dest)
+    actions_of(:template).find { |a| a.args[1] == dest }&.args&.fetch(2)
   end
 
   def created_files
