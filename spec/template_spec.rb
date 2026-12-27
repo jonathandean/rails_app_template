@@ -131,6 +131,14 @@ RSpec.describe "template.rb" do
         expect(h.has_generator?("inertia:install")).to be true
       end
 
+      it "defines root route before running inertia:install" do
+        root_idx = h.actions.index { |a| a.type == :route && a.args.first.to_s.include?("root to:") }
+        inertia_idx = h.actions.index { |a| a.type == :generate && a.args.join(" ").include?("inertia:install") }
+        expect(root_idx).not_to be_nil
+        expect(inertia_idx).not_to be_nil
+        expect(root_idx).to be < inertia_idx
+      end
+
       it "gsubs vite.config.ts to use ViteRails" do
         gsubs = h.gsubbed_files
         expect(gsubs.any? { |a| a.args[1].include?("vite-plugin-ruby") }).to be true
