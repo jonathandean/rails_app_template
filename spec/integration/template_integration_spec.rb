@@ -64,8 +64,17 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
     status.success?
   end
 
+  # bin/rails routes succeeds → routes.rb loads without duplicate route names or syntax errors.
+  def routes_ok?(app_path)
+    stdout = stderr = status = nil
+    Bundler.with_unbundled_env do
+      stdout, stderr, status = Open3.capture3("bin/rails routes", chdir: app_path)
+    end
+    [status.success?, stdout, stderr]
+  end
+
   shared_examples "a generated app" do |gemfile_includes:, gemfile_excludes:, files_present:|
-    it "generates, boots, and passes zeitwerk:check" do
+    it "generates, boots, loads routes, and passes zeitwerk:check" do
       generate_app(app_name, rails_flags: rails_flags, answers: answers) do |app, stdout, stderr, status|
         aggregate_failures do
           expect(status.exitstatus).to eq(0),
@@ -82,6 +91,9 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
 
           expect(app_boots?(app)).to be(true), "app failed to boot via bin/rails runner"
           expect(zeitwerk_ok?(app)).to be(true), "zeitwerk:check failed"
+
+          routes_passed, _routes_out, routes_err = routes_ok?(app)
+          expect(routes_passed).to be(true), "bin/rails routes failed:\n#{routes_err}"
         end
       end
     end

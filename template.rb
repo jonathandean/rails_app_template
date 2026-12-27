@@ -285,6 +285,9 @@ after_bundle do
   # `rails new --skip-bundle` adds these gems to the Gemfile but never runs their installers
   app_uses = ->(name) { File.exist?("Gemfile") && File.read("Gemfile").match?(/^\s*gem ["']#{name}["']/) }
 
+  # Define root before inertia:install so it skips adding a duplicate root 'inertia_example#index'.
+  route "root to: 'home#index'"
+
   # This needs to be first or all other run/generate commands will fail with "No such file or directory [...]config/vite.json"
   if use_react
     run "vite install"
@@ -379,7 +382,6 @@ after_bundle do
 
   # Example pages
   generate "controller Home index"
-  route "root to: 'home#index'"
 
   nav_markup = if use_react
  <<-EOS
