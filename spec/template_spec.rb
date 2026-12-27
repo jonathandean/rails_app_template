@@ -61,8 +61,8 @@ RSpec.describe "template.rb" do
       expect(h.has_copied_file?("app/cli/example_subcommand.rb")).to be true
     end
 
-    it "copies bin/ci" do
-      expect(h.has_copied_file?("bin/ci")).to be true
+    it "renders bin/ci" do
+      expect(h.templated_content("bin/ci")).to include("STEPS = {")
     end
 
     it "copies application_service.rb" do
@@ -505,6 +505,25 @@ RSpec.describe "template.rb" do
   end
 
   # ---------------------------------------------------------------------------
+  # bin/ci test step
+  # ---------------------------------------------------------------------------
+  describe "bin/ci test step" do
+    it "runs Minitest by default" do
+      ci = run_template(rspec: false).templated_content("bin/ci")
+      expect(ci).to include('"test" => "bin/rails test"')
+      expect(ci).to include("bin/ci --only test")
+      expect(ci).not_to include("rspec")
+    end
+
+    it "runs RSpec when chosen" do
+      ci = run_template(rspec: true).templated_content("bin/ci")
+      expect(ci).to include('"rspec" => "bundle exec rspec"')
+      expect(ci).to include("bin/ci --only rspec")
+      expect(ci).not_to include("bin/rails test")
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   # RSpec option
   # ---------------------------------------------------------------------------
   describe "RSpec option" do
@@ -570,7 +589,7 @@ RSpec.describe "template.rb" do
       end
 
       it "does NOT use the database-pg-sidekiq template" do
-        expect(h.templated_files).to be_empty
+        expect(h.templated_content("config/database.yml")).to be_nil
       end
     end
 
@@ -1253,7 +1272,7 @@ RSpec.describe "template.rb" do
     subject(:h) { run_template(postgres: true, sidekiq: false) }
 
     it "does NOT use the database-pg-sidekiq template" do
-      expect(h.templated_files).to be_empty
+      expect(h.templated_content("config/database.yml")).to be_nil
     end
   end
 
