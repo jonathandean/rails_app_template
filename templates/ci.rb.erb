@@ -49,9 +49,17 @@ def perform_step(name, cmd)
   end
 end
 
+def usage_error(message)
+  abort <<~USAGE
+    #{message}
+    Usage: bin/ci [--only STEP[,STEP]] [--no-STEP]
+    Valid steps: #{STEPS.keys.join(", ")}
+  USAGE
+end
+
 options = { steps: STEPS.keys }
 
-OptionParser.new do |parser|
+option_parser = OptionParser.new do |parser|
   parser.on("--only=ONLY") do |only|
     options[:steps] = only.split(",")
   end
@@ -61,7 +69,16 @@ OptionParser.new do |parser|
       options[:steps].delete(step)
     end
   end
-end.parse!
+end
+
+begin
+  option_parser.parse!
+rescue OptionParser::ParseError => e
+  usage_error e.message
+end
+
+unknown_steps = options[:steps] - STEPS.keys
+usage_error "Unknown step: #{unknown_steps.join(", ")}" if unknown_steps.any?
 
 options[:steps].each do |step|
   perform_step step, STEPS[step]
