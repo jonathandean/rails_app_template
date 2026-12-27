@@ -29,10 +29,10 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
 
   # Runs `rails new <name> ... -m template.rb` with the given piped answers,
   # then yields (app_path, stdout, stderr, status). Cleans up afterwards.
-  def generate_app(name, rails_flags:, answers:)
+  def generate_app(name, rails_flags:, answers:, force: true)
     dir = Dir.mktmpdir("rails_template_test_")
     input = answers.join("\n") + "\n"
-    cmd = "rails new #{name} #{rails_flags} --force -m #{template_path}"
+    cmd = "rails new #{name} #{rails_flags}#{" --force" if force} -m #{template_path}"
 
     # Run outside this suite's bundler context so the generated app uses its own
     # Gemfile (otherwise BUNDLE_GEMFILE points at this repo's rspec-only Gemfile).
@@ -166,7 +166,7 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
 
   shared_examples "a generated app" do |gemfile_includes:, gemfile_excludes:, files_present:, react: false|
     it "generates, boots, loads routes, and passes zeitwerk:check" do
-      generate_app(app_name, rails_flags: rails_flags, answers: answers) do |app, stdout, stderr, status|
+      generate_app(app_name, rails_flags: rails_flags, answers: answers, force: false) do |app, stdout, stderr, status|
         aggregate_failures do
           expect(status.exitstatus).to eq(0),
             "rails new exited #{status.exitstatus}\n--- STDOUT ---\n#{stdout[-2000..]}\n--- STDERR ---\n#{stderr[-2000..]}"
@@ -195,6 +195,15 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
             expect(test_steps).not_to include(a_hash_including("run" => "npm ci"))
             expect(dockerfile).not_to include("npm", "AS node")
           end
+
+          expect(stdout + stderr).not_to match(%r{conflict\s+bin/dev\b|Overwrite [^\r\n]*bin/dev\?})
+          bin_dev = File.join(app, "bin/dev")
+          expect(File.executable?(bin_dev)).to be(true)
+          expect(File.read(bin_dev)).to eq(<<~SH)
+            #!/usr/bin/env sh
+
+            bundle exec foreman start -f Procfile.dev
+          SH
 
           # Default Gemfile already ships bundler-audit; ensure no duplicate line.
           expect(gemfile.scan(/^\s*gem ["']bundler-audit["']/).size).to be <= 1

@@ -336,6 +336,7 @@ after_bundle do
   if use_react
     run "vite install"
     run "npm i vite-plugin-rails"
+    remove_file "bin/dev", verbose: false
     generate "inertia:install --framework=react --typescript --vite --tailwind --no-interactive"
     # https://vite-ruby.netlify.app/guide/plugins.html#rails
     # https://github.com/ElMassimo/vite_ruby/tree/main/vite-plugin-rails

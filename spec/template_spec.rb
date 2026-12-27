@@ -151,6 +151,12 @@ RSpec.describe "template.rb" do
         expect(h.has_generator?("inertia:install")).to be true
       end
 
+      it "removes bin/dev just before Inertia installs its own" do
+        installer = h.actions.index { |a| a.type == :generate && a.args.first.start_with?("inertia:install") }
+        expect(installer).not_to be_nil
+        expect(h.actions[installer - 1]).to have_attributes(type: :remove_file, args: ["bin/dev"])
+      end
+
       it "defines root route before running inertia:install" do
         root_idx = h.actions.index { |a| a.type == :route && a.args.first.to_s.include?("root to:") }
         inertia_idx = h.actions.index { |a| a.type == :generate && a.args.join(" ").include?("inertia:install") }
@@ -197,6 +203,10 @@ RSpec.describe "template.rb" do
 
       it "does NOT add vite_rails gem" do
         expect(h).not_to have_gem("vite_rails")
+      end
+
+      it "does not remove bin/dev" do
+        expect(h.actions.none? { |a| a.type == :remove_file && a.args == ["bin/dev"] }).to be true
       end
 
       it "adds Lookbook engine route" do
