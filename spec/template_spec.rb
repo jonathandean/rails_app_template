@@ -816,6 +816,37 @@ RSpec.describe "template.rb" do
         expect(ac_insert.args[1]).to include("logged_in?")
       end
 
+      describe "generated current_user" do
+        let(:session) { {} }
+        let(:controller) do
+          code = h.inserted_files.find { |a| a.args[1].to_s.include?("def current_user") }.args[1]
+          controller_class = Class.new do
+            def self.helper_method(*); end
+            attr_accessor :session
+          end
+          stub_const("User", Class.new { def self.find_by(**); end })
+          controller_class.class_eval(code)
+          controller_class.new.tap { |c| c.session = session }
+        end
+
+        it "does not query users for anonymous requests" do
+          controller
+          expect(User).not_to receive(:find_by)
+
+          expect(controller.send(:current_user)).to be_nil
+        end
+
+        it "looks up the signed-in user once per request" do
+          session[:user_id] = "user-id"
+          user = Object.new
+          controller
+          expect(User).to receive(:find_by).with(id: "user-id").once.and_return(user)
+
+          expect(controller.send(:current_user)).to equal(user)
+          expect(controller.send(:current_user)).to equal(user)
+        end
+      end
+
       it "generates User model" do
         expect(h.has_generator?("model User")).to be true
       end
