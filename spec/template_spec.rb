@@ -1356,6 +1356,18 @@ RSpec.describe "template.rb" do
       expect(btn_insert).not_to be_nil
     end
 
+    it "opts both Auth0 buttons out of Turbo" do
+      home_insert = h.inserted_files.find do |a|
+        a.args.first == "app/views/home/index.html.erb" &&
+          a.args[1].include?("logged_in?")
+      end
+
+      expect(home_insert.args[1]).to include(
+        "button_to 'Login', '/auth/auth0', method: :post, variant: :primary, data: { turbo: false }",
+        "button_to 'Logout', '/auth/logout', method: :get, variant: :default, data: { turbo: false }",
+      )
+    end
+
     it "inserts User Info link" do
       user_link = h.inserted_files.find do |a|
         a.args.first.to_s.include?("home/index") &&
