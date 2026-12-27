@@ -501,6 +501,54 @@ RSpec.describe "template.rb" do
   end
 
   # ---------------------------------------------------------------------------
+  # Action Cable dependency
+  # ---------------------------------------------------------------------------
+  describe "Action Cable's Redis dependency" do
+    let(:redis_config) { "production:\n  adapter: redis\n" }
+    let(:commented_redis) { %(# gem "redis", ">= 4.0.1"\n) }
+
+    def apply_with_cable(gemfile: commented_redis, cable: redis_config, sidekiq: true)
+      files = { "Gemfile" => gemfile }
+      files["config/cable.yml"] = cable if cable
+      harness = TemplateHarness.new(base_answers.merge(sidekiq: sidekiq))
+      harness.apply(template_path, seed_files: files)
+      harness
+    end
+
+    it "adds redis to the bundle when Sidekiq and Redis-backed Action Cable are used" do
+      expect(apply_with_cable).to have_gem("redis")
+    end
+
+    it "adds redis for Redis-backed Action Cable even without Sidekiq" do
+      expect(apply_with_cable(sidekiq: false)).to have_gem("redis")
+    end
+
+    it "does not add redis when Action Cable was skipped" do
+      expect(apply_with_cable(cable: nil)).not_to have_gem("redis")
+    end
+
+    it "does not add redis when the configured adapter is not Redis" do
+      expect(apply_with_cable(cable: "production:\n  adapter: async\n")).not_to have_gem("redis")
+    end
+
+    it "does not add redis when Solid Cable will replace the generated Redis configuration" do
+      expect(apply_with_cable(gemfile: %(gem "solid_cable"\n))).not_to have_gem("redis")
+    end
+
+    it "does not add a second redis gem declaration" do
+      expect(apply_with_cable(gemfile: %(gem "redis", "~> 5.0"\n))).not_to have_gem("redis")
+    end
+
+    it "does not duplicate a parenthesized redis gem declaration" do
+      expect(apply_with_cable(gemfile: %(gem("redis", "~> 5.0")\n))).not_to have_gem("redis")
+    end
+
+    it "does not duplicate a redis gem declaration with extra spacing" do
+      expect(apply_with_cable(gemfile: %(gem   "redis", "~> 5.0"\n))).not_to have_gem("redis")
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   # Sidekiq option
   # ---------------------------------------------------------------------------
   describe "Sidekiq option" do

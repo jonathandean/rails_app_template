@@ -95,6 +95,15 @@ else
   gem 'mission_control-jobs'
 end
 
+app_uses = ->(name) { File.exist?("Gemfile") && File.read("Gemfile").match?(/^\s*gem(?:[ \t]+|[ \t]*\(\s*)["']#{name}["']/) }
+
+# The Solid Cable installer replaces Rails' initial Redis configuration.
+cable_config = "config/cable.yml"
+if !app_uses.("solid_cable") && !app_uses.("redis") && File.exist?(cable_config) &&
+    File.read(cable_config).match?(/^[ \t]*adapter:[ \t]*(?:redis|"redis"|'redis')[ \t]*(?:#.*)?$/)
+  gem 'redis'
+end
+
 # Clean config and type safe/validatable structs
 gem 'dry-configurable'
 gem 'dry-struct'
@@ -279,9 +288,6 @@ else
 end
 
 after_bundle do
-  # `rails new --skip-bundle` adds these gems to the Gemfile but never runs their installers
-  app_uses = ->(name) { File.exist?("Gemfile") && File.read("Gemfile").match?(/^\s*gem ["']#{name}["']/) }
-
   # Define root before inertia:install so it skips adding a duplicate root 'inertia_example#index'.
   route "root to: 'home#index'"
 
@@ -329,6 +335,7 @@ after_bundle do
     end
   end
 
+  # `rails new --skip-bundle` adds the Solid gems to the Gemfile but never runs their installers.
   if app_uses.("solid_cache") && !File.exist?("config/cache.yml")
     run "bin/rails solid_cache:install"
   end
