@@ -1,3 +1,7 @@
+require "erb"
+require "tmpdir"
+require "yaml"
+
 RSpec.describe "template.rb" do
   let(:template_path) { File.expand_path("../template.rb", __dir__) }
 
@@ -309,6 +313,33 @@ RSpec.describe "template.rb" do
 
     it "installs Solid Cable over the default Redis config" do
       expect(install_commands({}, "config/cable.yml" => "adapter: redis\n")).to include(solid.last)
+    end
+
+    describe "the PostgreSQL + Sidekiq database.yml" do
+      def production_config(gems)
+        source = File.read(File.expand_path("../templates/database-pg-sidekiq.yml.erb", __dir__))
+        Dir.mktmpdir do |dir|
+          Dir.chdir(dir) do
+            File.write("Gemfile", gems)
+            context = Object.new
+            context.define_singleton_method(:app_name) { "dummy_app" }
+            rendered = ERB.new(source, trim_mode: "-").result(context.instance_eval { binding })
+            YAML.safe_load(ERB.new(rendered).result, aliases: true).fetch("production")
+          end
+        end
+      end
+
+      it "has the databases Solid Cache and Solid Cable connect to" do
+        config = production_config(gemfile)
+
+        expect(config.keys).to eq(%w[primary cache cable])
+        expect(config.dig("cache", "database")).to eq("dummy_app_production_cache")
+        expect(config.dig("cable", "migrations_paths")).to eq("db/cable_migrate")
+      end
+
+      it "stays a single database without the Solid gems" do
+        expect(production_config("")).to include("database" => "dummy_app_production")
+      end
     end
 
     context "when the app was generated without those gems" do

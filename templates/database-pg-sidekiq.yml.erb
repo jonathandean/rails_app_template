@@ -78,6 +78,20 @@ test:
 # Read https://guides.rubyonrails.org/configuring.html#configuring-a-database
 # for a full overview on how database connection configuration can be specified.
 #
+<%- solid = %w[cache cable].select { |name| File.exist?("Gemfile") && File.read("Gemfile").match?(/^\s*gem ["']solid_#{name}["']/) } -%>
+<%- if solid.empty? -%>
 production:
   <<: *default
   database: <%%= ENV.fetch("DATABASE_NAME_PRODUCTION") { '<%= app_name %>_production' } %>
+<%- else -%>
+production:
+  primary: &primary_production
+    <<: *default
+    database: <%%= ENV.fetch("DATABASE_NAME_PRODUCTION") { '<%= app_name %>_production' } %>
+<%- solid.each do |name| -%>
+  <%= name %>:
+    <<: *primary_production
+    database: <%%= ENV.fetch("DATABASE_NAME_PRODUCTION_<%= name.upcase %>") { '<%= app_name %>_production_<%= name %>' } %>
+    migrations_paths: db/<%= name %>_migrate
+<%- end -%>
+<%- end -%>
