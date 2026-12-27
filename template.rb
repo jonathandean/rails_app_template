@@ -496,11 +496,11 @@ EOS
 
   <% if logged_in? %>
     <p class="pt-6">
-      <%= button_to 'Logout', '/auth/logout', method: :get, variant: :default, turbo: false %>
+      <%= button_to 'Logout', '/auth/logout', method: :get, variant: :default, data: { turbo: false } %>
     </p>
   <% else %>
     <p class="pt-6">
-      <%= button_to 'Login', '/auth/auth0', method: :post, variant: :primary, turbo: false %>
+      <%= button_to 'Login', '/auth/auth0', method: :post, variant: :primary, data: { turbo: false } %>
     </p>
   <% end %>
 
