@@ -251,6 +251,26 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
     end
   end
 
+  describe "PostgreSQL + Sidekiq production boot" do
+    before { skip "requires pg_config (libpq) to build the pg gem" unless pg_available? }
+
+    # use_defaults? n | react? n | importmaps? y | shadcn? n | lograge? n |
+    # sidekiq? y | hashdiff? n | auth0? n | rspec? n |
+    # postgres? y | ruby_native? n | overmind? n | commit? n
+    let(:answers) { %w[n n y n n y n n n y n n n] }
+
+    it "boots in production with Solid gems retained without starting Solid Queue in Puma" do
+      generate_app("pg_sidekiq", rails_flags: "--database=postgresql --css=tailwind --skip-system-test", answers: answers) do |app, _stdout, stderr, status|
+        expect(status.exitstatus).to eq(0), stderr[-2000..]
+
+        expect(File.read(File.join(app, "Gemfile"))).to include('gem "solid_queue"', 'gem "solid_cache"', 'gem "solid_cable"')
+        expect(queue_adapter(app, "production")).to eq("sidekiq")
+        expect(File.read(File.join(app, "config/puma.rb"))).not_to include("plugin :solid_queue")
+        expect(File.read(File.join(app, "config/deploy.yml"))).not_to include("SOLID_QUEUE_IN_PUMA")
+      end
+    end
+  end
+
   # ---------------------------------------------------------------------------
   # React minimal: Inertia + Vite, minitest, sqlite
   # ---------------------------------------------------------------------------
