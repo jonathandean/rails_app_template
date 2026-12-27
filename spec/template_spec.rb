@@ -759,6 +759,25 @@ RSpec.describe "template.rb" do
         RUBY
       end
 
+      it "removes a multiline Solid Queue connection without changing following config" do
+        production_rb = <<~RUBY
+          Rails.application.configure do
+            config.solid_queue.connects_to = {
+              database: {
+                writing: :queue
+              }
+            }
+            config.cache_store = :solid_cache_store
+          end
+        RUBY
+
+        expect(apply_substitutions("config/environments/production.rb", production_rb)).to eq(<<~RUBY)
+          Rails.application.configure do
+            config.cache_store = :solid_cache_store
+          end
+        RUBY
+      end
+
       it "does not edit Puma configuration when it is absent" do
         expect(h.gsubbed_files.map { |action| action.args.first }).not_to include("config/puma.rb")
       end

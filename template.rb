@@ -292,7 +292,8 @@ after_bundle do
 
     if is_using_postgres
       # The Sidekiq PostgreSQL configuration has no queue database.
-      gsub_file "config/environments/production.rb", /^[ \t]*config\.solid_queue\.connects_to[ \t]*=.*\n/, ""
+      gsub_file "config/environments/production.rb",
+        /^([ \t]*)config\.solid_queue\.connects_to[ \t]*=[ \t]*(?:\{[ \t]*(?:#[^\n]*)?\n(?m:.*?)^\1\}[ \t]*(?:#[^\n]*)?|[^\n]*)\n/, ""
       if File.exist?("config/puma.rb")
         gsub_file "config/puma.rb", /^(?:# Run the Solid Queue supervisor.*\n)?plugin :solid_queue.*\n\n?/, ""
       end
