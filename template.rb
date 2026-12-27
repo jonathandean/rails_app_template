@@ -85,15 +85,15 @@ if lograge
 end
 
 sidekiq = yes_default?("Do you want to use Sidekiq and Redis for background jobs?", default: false, use_defaults: use_defaults)
+# Mission Control Jobs does not support Sidekiq, so Sidekiq apps use Sidekiq Web instead
+use_mission_control = !sidekiq
 if sidekiq
   # Background jobs
   gem 'sidekiq'
-  use_mission_control = yes_default?("Do you want to use Mission Control Jobs for the job management UI? (If no, Sidekiq Web will be used instead)", default: true, use_defaults: use_defaults)
 else
-  # Solid Queue is the default; automatically include Mission Control Jobs
-  use_mission_control = true
+  # Solid Queue is the default
+  gem 'mission_control-jobs'
 end
-gem 'mission_control-jobs' if use_mission_control
 
 # Clean config and type safe/validatable structs
 gem 'dry-configurable'
@@ -199,24 +199,20 @@ if sidekiq
   # Use sidekiq for background jobs
   environment 'config.active_job.queue_adapter = :sidekiq'
 
-  unless use_mission_control
-    # Sidekiq Web UI
-    prepend_to_file "config/routes.rb", <<-EOS
+  # Sidekiq Web UI
+  prepend_to_file "config/routes.rb", <<-EOS
 
-  require 'sidekiq/web'
-    EOS
-    route <<-EOS
-    namespace :admin do
-      mount Sidekiq::Web => '/jobs', constraints: lambda {|request|
-        # TODO authorize this
-        true
-      }
-    end
-    EOS
+require 'sidekiq/web'
+  EOS
+  route <<-EOS
+  namespace :admin do
+    mount Sidekiq::Web => '/jobs', constraints: lambda {|request|
+      # TODO authorize this before opening it outside development
+      Rails.env.development?
+    }
   end
-end
-
-if use_mission_control
+  EOS
+else
   route <<-EOS
     namespace :admin do
       mount MissionControl::Jobs::Engine, at: "/jobs"
@@ -288,6 +284,12 @@ after_bundle do
 
   # Define root before inertia:install so it skips adding a duplicate root 'inertia_example#index'.
   route "root to: 'home#index'"
+
+  # Rails runs `solid_queue:install` after the template body, which hardcodes :solid_queue in production.rb and
+  # overrides the adapter set in application.rb
+  if sidekiq
+    gsub_file "config/environments/production.rb", "config.active_job.queue_adapter = :solid_queue", "config.active_job.queue_adapter = :sidekiq"
+  end
 
   # This needs to be first or all other run/generate commands will fail with "No such file or directory [...]config/vite.json"
   if use_react
@@ -592,9 +594,12 @@ EOS
     end
   end
 
-  jobs_ui_name = use_mission_control ? "Mission Control Jobs" : "Sidekiq Web"
   puts ""
-  puts "WARNING: add authorization checks to `config/routes.rb` for the #{jobs_ui_name} UI at /admin/jobs or remove it from the production environment."
+  if sidekiq
+    puts "WARNING: Sidekiq Web at /admin/jobs is only reachable in development. Add authorization checks to `config/routes.rb` before opening it in production."
+  else
+    puts "WARNING: add authorization checks to `config/routes.rb` for the Mission Control Jobs UI at /admin/jobs or remove it from the production environment."
+  end
   puts ""
   puts "Next steps:"
   if is_using_postgres

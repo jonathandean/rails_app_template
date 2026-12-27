@@ -73,6 +73,33 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
     [status.success?, stdout, stderr]
   end
 
+  def run_in_env(app_path, env, ruby)
+    stdout = stderr = nil
+    Bundler.with_unbundled_env do
+      stdout, stderr, _status = Open3.capture3(
+        { "RAILS_ENV" => env, "SECRET_KEY_BASE_DUMMY" => "1" },
+        "bin/rails", "runner", ruby,
+        chdir: app_path
+      )
+    end
+    stdout.lines.last&.strip || stderr
+  end
+
+  def queue_adapter(app_path, env)
+    run_in_env(app_path, env, "puts ActiveJob::Base.queue_adapter_name")
+  end
+
+  # Requests a Sidekiq Web asset, which is served without a Redis connection.
+  def sidekiq_web_status(app_path, env)
+    run_in_env(app_path, env, <<~RUBY)
+      session = ActionDispatch::Integration::Session.new(Rails.application)
+      session.host!("localhost")
+      session.https!
+      session.get("/admin/jobs/stylesheets/style.css")
+      puts session.response.status
+    RUBY
+  end
+
   shared_examples "a generated app" do |gemfile_includes:, gemfile_excludes:, files_present:|
     it "generates, boots, loads routes, and passes zeitwerk:check" do
       generate_app(app_name, rails_flags: rails_flags, answers: answers) do |app, stdout, stderr, status|
@@ -117,6 +144,34 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
   end
 
   # ---------------------------------------------------------------------------
+  # Sidekiq minimal: importmaps, minitest, sqlite
+  # ---------------------------------------------------------------------------
+  describe "Sidekiq minimal (sqlite)" do
+    # use_defaults? n | react? n | importmaps? y | shadcn? n | lograge? n |
+    # sidekiq? y | hashdiff? n | auth0? n | rspec? n |
+    # postgres? n | ruby_native? n | overmind? n | commit? n
+    let(:answers) { %w[n n y n n y n n n n n n n] }
+
+    it "uses Sidekiq in every environment" do
+      generate_app("sidekiq_minimal", rails_flags: "--css=tailwind --skip-system-test", answers: answers) do |app, _stdout, stderr, status|
+        expect(status.exitstatus).to eq(0), stderr[-2000..]
+
+        adapters = %w[development test production].to_h { |env| [env, queue_adapter(app, env)] }
+        expect(adapters).to eq("development" => "sidekiq", "test" => "sidekiq", "production" => "sidekiq")
+      end
+    end
+
+    it "serves Sidekiq Web in development only" do
+      generate_app("sidekiq_minimal", rails_flags: "--css=tailwind --skip-system-test", answers: answers) do |app, _stdout, stderr, status|
+        expect(status.exitstatus).to eq(0), stderr[-2000..]
+
+        statuses = %w[development production].to_h { |env| [env, sidekiq_web_status(app, env)] }
+        expect(statuses).to eq("development" => "200", "production" => "404")
+      end
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   # React minimal: Inertia + Vite, minitest, sqlite
   # ---------------------------------------------------------------------------
   describe "React minimal (Inertia/Vite, sqlite)" do
@@ -140,16 +195,16 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
     before { skip "requires pg_config (libpq) to build the pg gem" unless pg_available? }
 
     # use_defaults? n | react? n | importmaps? y | shadcn? n | lograge? y |
-    # sidekiq? y | mission_control? y | hashdiff? y | auth0? y | rspec? y |
+    # sidekiq? y | hashdiff? y | auth0? y | rspec? y |
     # postgres? y | ruby_native? n | overmind? n | <cid> | <secret> |
     # <domain> | guest? y | commit? n
     let(:app_name) { "hotwire_full" }
-    let(:answers) { %w[n n y n y y y y y y y n n test-cid test-csec test.auth0.com y n] }
+    let(:answers) { %w[n n y n y y y y y y n n test-cid test-csec test.auth0.com y n] }
     let(:rails_flags) { "--database=postgresql --css=tailwind --skip-system-test" }
 
     include_examples "a generated app",
-      gemfile_includes: %w[view_component sidekiq mission_control-jobs omniauth-auth0 lograge hashdiff rspec-rails],
-      gemfile_excludes: %w[inertia_rails vite_rails],
+      gemfile_includes: %w[view_component sidekiq omniauth-auth0 lograge hashdiff rspec-rails],
+      gemfile_excludes: %w[inertia_rails vite_rails mission_control-jobs],
       files_present: ["config/initializers/sidekiq.rb", "app/models/user.rb", "bin/ci"]
   end
 
