@@ -73,6 +73,18 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
     [status.success?, stdout, stderr]
   end
 
+  def queue_adapter(app_path, env)
+    stdout = stderr = nil
+    Bundler.with_unbundled_env do
+      stdout, stderr, _status = Open3.capture3(
+        { "RAILS_ENV" => env, "SECRET_KEY_BASE_DUMMY" => "1" },
+        "bin/rails runner \"puts ActiveJob::Base.queue_adapter_name\"",
+        chdir: app_path
+      )
+    end
+    stdout.lines.last&.strip || stderr
+  end
+
   shared_examples "a generated app" do |gemfile_includes:, gemfile_excludes:, files_present:|
     it "generates, boots, loads routes, and passes zeitwerk:check" do
       generate_app(app_name, rails_flags: rails_flags, answers: answers) do |app, stdout, stderr, status|
@@ -114,6 +126,25 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
       gemfile_includes: %w[view_component lookbook rspec-rails dotenv-rails mission_control-jobs],
       gemfile_excludes: %w[inertia_rails vite_rails sidekiq omniauth-auth0],
       files_present: ["app/components/.keep", "spec/components/previews/.keep", "bin/cli", "bin/ci"]
+  end
+
+  # ---------------------------------------------------------------------------
+  # Sidekiq minimal: importmaps, minitest, sqlite
+  # ---------------------------------------------------------------------------
+  describe "Sidekiq minimal (sqlite)" do
+    # use_defaults? n | react? n | importmaps? y | shadcn? n | lograge? n |
+    # sidekiq? y | mission_control? y | hashdiff? n | auth0? n | rspec? n |
+    # postgres? n | ruby_native? n | overmind? n | commit? n
+    let(:answers) { %w[n n y n n y y n n n n n n n] }
+
+    it "uses Sidekiq in every environment" do
+      generate_app("sidekiq_minimal", rails_flags: "--css=tailwind --skip-system-test", answers: answers) do |app, _stdout, stderr, status|
+        expect(status.exitstatus).to eq(0), stderr[-2000..]
+
+        adapters = %w[development test production].to_h { |env| [env, queue_adapter(app, env)] }
+        expect(adapters).to eq("development" => "sidekiq", "test" => "sidekiq", "production" => "sidekiq")
+      end
+    end
   end
 
   # ---------------------------------------------------------------------------

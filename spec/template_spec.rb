@@ -386,6 +386,15 @@ RSpec.describe "template.rb" do
       it "sets active_job queue_adapter to sidekiq" do
         expect(h.has_environment?("queue_adapter = :sidekiq")).to be true
       end
+
+      it "replaces the Solid Queue adapter Rails writes to production.rb" do
+        production_rb = "  config.active_job.queue_adapter = :solid_queue\n"
+        h.gsubbed_files.each do |a|
+          path, pattern, replacement = a.args
+          production_rb = production_rb.gsub(pattern, replacement) if path == "config/environments/production.rb"
+        end
+        expect(production_rb).to eq("  config.active_job.queue_adapter = :sidekiq\n")
+      end
     end
 
     context "when enabled with Sidekiq Web" do
@@ -439,6 +448,10 @@ RSpec.describe "template.rb" do
 
       it "does NOT configure sidekiq queue adapter" do
         expect(h.has_environment?("queue_adapter = :sidekiq")).to be false
+      end
+
+      it "leaves the production.rb queue adapter alone" do
+        expect(h.gsubbed_files.map { |a| a.args.first }).not_to include("config/environments/production.rb")
       end
     end
   end

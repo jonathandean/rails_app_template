@@ -285,6 +285,12 @@ after_bundle do
   # Define root before inertia:install so it skips adding a duplicate root 'inertia_example#index'.
   route "root to: 'home#index'"
 
+  # Rails runs `solid_queue:install` after the template body, which hardcodes :solid_queue in production.rb and
+  # overrides the adapter set in application.rb
+  if sidekiq
+    gsub_file "config/environments/production.rb", "config.active_job.queue_adapter = :solid_queue", "config.active_job.queue_adapter = :sidekiq"
+  end
+
   # This needs to be first or all other run/generate commands will fail with "No such file or directory [...]config/vite.json"
   if use_react
     run "vite install"
