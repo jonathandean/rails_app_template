@@ -283,6 +283,9 @@ else
 end
 
 after_bundle do
+  # `rails new --skip-bundle` adds these gems to the Gemfile but never runs their installers
+  app_uses = ->(name) { File.exist?("Gemfile") && File.read("Gemfile").match?(/^\s*gem ["']#{name}["']/) }
+
   # Define root before inertia:install so it skips adding a duplicate root 'inertia_example#index'.
   route "root to: 'home#index'"
 
@@ -300,6 +303,10 @@ after_bundle do
 
     if use_importmaps && !File.exist?("config/importmap.rb")
       run "bin/rails importmap:install"
+
+      if app_uses.("turbo-rails") && !File.exist?("app/javascript/controllers/index.js")
+        run "bin/rails turbo:install stimulus:install"
+      end
     end
 
     if use_shadcn
@@ -318,6 +325,23 @@ after_bundle do
       RUBY
       run "bin/rails runner '#{install_components}' #{components.join(" ")}", abort_on_failure: true
     end
+  end
+
+  if app_uses.("solid_cache") && !File.exist?("config/cache.yml")
+    run "bin/rails solid_cache:install"
+  end
+  # Sidekiq is the job backend when chosen; installing Solid Queue would override it in production
+  if app_uses.("solid_queue") && !sidekiq && !File.exist?("config/queue.yml")
+    run "bin/rails solid_queue:install"
+  end
+  # Checks cable.yml because single-database apps move db/cable_schema.rb into a migration
+  if app_uses.("solid_cable") && !(File.exist?("config/cable.yml") && File.read("config/cable.yml").include?("solid_cable"))
+    run "bin/rails solid_cable:install"
+  end
+
+  # Solid Queue and Solid Cable only ship Ruby schemas, which `db:prepare` ignores under the SQL format
+  if is_using_postgres && File.exist?("config/database.yml")
+    gsub_file "config/database.yml", /^( +)migrations_paths: db\/(?:queue|cable)_migrate\n(?! +schema_format:)/, "\\0\\1schema_format: ruby\n"
   end
 
   if rspec

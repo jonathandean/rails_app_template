@@ -67,6 +67,7 @@ class TemplateHarness
   def apply(template_path, seed_files: {})
     content = File.read(template_path)
     require "tmpdir"
+    require "fileutils"
     Dir.mktmpdir("template_harness_") do |dir|
       Dir.chdir(dir) do
         seed_files.each do |name, body|

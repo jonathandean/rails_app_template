@@ -1,4 +1,7 @@
+require "erb"
 require "shellwords"
+require "tmpdir"
+require "yaml"
 
 RSpec.describe "template.rb" do
   let(:template_path) { File.expand_path("../template.rb", __dir__) }
@@ -252,6 +255,111 @@ RSpec.describe "template.rb" do
 
   # ---------------------------------------------------------------------------
   # Importmaps sub-option (Hotwire path only)
+  # ---------------------------------------------------------------------------
+  # Installers that `rails new --skip-bundle` leaves unrun
+  # ---------------------------------------------------------------------------
+  describe "installers skipped by `rails new --skip-bundle`" do
+    let(:gemfile) do
+      %w[turbo-rails stimulus-rails solid_cache solid_queue solid_cable].map { |g| %(gem "#{g}"\n) }.join
+    end
+    let(:hotwire) { "bin/rails turbo:install stimulus:install" }
+    let(:solid) { %w[solid_cache solid_queue solid_cable].map { |g| "bin/rails #{g}:install" } }
+
+    def install_commands(overrides = {}, files = {})
+      harness = TemplateHarness.new(base_answers.merge(overrides))
+      harness.apply(template_path, seed_files: { "Gemfile" => gemfile }.merge(files))
+      harness.commands.grep(/(turbo|solid_\w+):install/)
+    end
+
+    it "installs Hotwire and the Solid gems" do
+      expect(install_commands).to eq([hotwire, *solid])
+    end
+
+    it "installs only the Solid gems on the React path" do
+      expect(install_commands(react: true)).to eq(solid)
+    end
+
+    it "leaves Hotwire alone without importmaps" do
+      expect(install_commands(importmaps: false)).to eq(solid)
+    end
+
+    it "keeps Sidekiq as the job backend" do
+      expect(install_commands(sidekiq: true, mission_control: true)).to eq([hotwire, solid[0], solid[2]])
+    end
+
+    it "does not reinstall what `rails new` already set up" do
+      installed = %w[app/javascript/controllers/index.js config/cache.yml config/queue.yml]
+      files = installed.to_h { |f| [f, ""] }.merge("config/cable.yml" => "adapter: solid_cable\n")
+      expect(install_commands({}, files)).to be_empty
+    end
+
+    describe "queue and cable schemas under PostgreSQL's SQL schema format" do
+      let(:database_yml) do
+        "  cache:\n    migrations_paths: db/cache_migrate\n" \
+        "  queue:\n    migrations_paths: db/queue_migrate\n" \
+        "  cable:\n    migrations_paths: db/cable_migrate\n"
+      end
+
+      def patched_database_yml(postgres:)
+        harness = TemplateHarness.new(base_answers.merge(postgres: postgres))
+        harness.apply(template_path, seed_files: { "config/database.yml" => database_yml })
+        harness.gsubbed_files.select { |a| a.args.first == "config/database.yml" }
+          .reduce(database_yml) { |yml, a| yml.gsub(a.args[1], a.args[2]) }
+      end
+
+      it "loads them as Ruby, leaving the cache database on SQL" do
+        expect(patched_database_yml(postgres: true)).to eq(
+          "  cache:\n    migrations_paths: db/cache_migrate\n" \
+          "  queue:\n    migrations_paths: db/queue_migrate\n    schema_format: ruby\n" \
+          "  cable:\n    migrations_paths: db/cable_migrate\n    schema_format: ruby\n"
+        )
+      end
+
+      it "leaves other databases alone" do
+        expect(patched_database_yml(postgres: false)).to eq(database_yml)
+      end
+    end
+
+    it "installs Solid Cable over the default Redis config" do
+      expect(install_commands({}, "config/cable.yml" => "adapter: redis\n")).to include(solid.last)
+    end
+
+    describe "the PostgreSQL + Sidekiq database.yml" do
+      def production_config(gems)
+        source = File.read(File.expand_path("../templates/database-pg-sidekiq.yml.erb", __dir__))
+        Dir.mktmpdir do |dir|
+          Dir.chdir(dir) do
+            File.write("Gemfile", gems)
+            context = Object.new
+            context.define_singleton_method(:app_name) { "dummy_app" }
+            rendered = ERB.new(source, trim_mode: "-").result(context.instance_eval { binding })
+            YAML.safe_load(ERB.new(rendered).result, aliases: true).fetch("production")
+          end
+        end
+      end
+
+      it "has the databases Solid Cache and Solid Cable connect to" do
+        config = production_config(gemfile)
+
+        expect(config.keys).to eq(%w[primary cache cable])
+        expect(config.dig("cache", "database")).to eq("dummy_app_production_cache")
+        expect(config.dig("cable", "migrations_paths")).to eq("db/cable_migrate")
+      end
+
+      it "stays a single database without the Solid gems" do
+        expect(production_config("")).to include("database" => "dummy_app_production")
+      end
+    end
+
+    context "when the app was generated without those gems" do
+      let(:gemfile) { %(# gem "solid_queue"\n) }
+
+      it "runs no installers" do
+        expect(install_commands).to be_empty
+      end
+    end
+  end
+
   # ---------------------------------------------------------------------------
   describe "importmaps sub-option (Hotwire path)" do
     context "when using importmaps" do
