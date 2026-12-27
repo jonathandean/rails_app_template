@@ -1,4 +1,5 @@
 require "erb"
+require "openssl"
 require "shellwords"
 require "tmpdir"
 require "yaml"
@@ -516,6 +517,50 @@ RSpec.describe "template.rb" do
 
       it "copies sidekiq initializer" do
         expect(h.has_copied_file?("config/initializers/sidekiq.rb")).to be true
+      end
+
+      describe "Redis configuration" do
+        let(:redis_url) { "rediss://redis.example.test:6380/2" }
+        let(:server_config) { double("Sidekiq server config") }
+        let(:client_config) { double("Sidekiq client config") }
+
+        around do |example|
+          original_url = ENV["REDIS_URL"]
+          ENV["REDIS_URL"] = redis_url
+          example.run
+        ensure
+          ENV["REDIS_URL"] = original_url
+        end
+
+        before do
+          sidekiq = stub_const("Sidekiq", double("Sidekiq", :default_job_options= => nil))
+          allow(sidekiq).to receive(:configure_server).and_yield(server_config)
+          allow(sidekiq).to receive(:configure_client).and_yield(client_config)
+        end
+
+        def expect_redis_url(url)
+          [server_config, client_config].each do |config|
+            expect(config).to receive(:redis=).with({
+              url: url,
+              ssl_params: { verify_mode: OpenSSL::SSL::VERIFY_NONE }
+            })
+          end
+
+          initializer = h.copied_files.find { |file| file[:dest] == "config/initializers/sidekiq.rb" }
+          load File.expand_path("../#{initializer.fetch(:src)}", __dir__)
+        end
+
+        it "passes REDIS_URL to Sidekiq's server and client" do
+          expect_redis_url(redis_url)
+        end
+
+        context "without REDIS_URL" do
+          let(:redis_url) { nil }
+
+          it "uses the local Redis URL for the server and client" do
+            expect_redis_url("redis://127.0.0.1:6379/0")
+          end
+        end
       end
 
       it "prepends sidekiq/web require to routes" do
