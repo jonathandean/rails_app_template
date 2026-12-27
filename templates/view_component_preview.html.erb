@@ -1,10 +1,14 @@
 <!DOCTYPE html>
-<html class="h-full bg-gray-100" style="<%= params[:lookbook][:display][:bg_color].present? ? "background-color:#{params[:lookbook][:display][:bg_color]}" : '' %>">
+<html class="h-full bg-gray-100" style="<%= "background-color:#{params.dig(:lookbook, :display, :bg_color)}" if params.dig(:lookbook, :display, :bg_color).present? %>">
 <head>
   <meta name="viewport" content="width=device-width,initial-scale=1">
 
   <%= stylesheet_link_tag :app, "data-turbo-track": "reload" %>
-  <%= javascript_include_tag "application", "data-turbo-track": "reload", type: "module" %>
+  <% if !defined?(Jsbundling) && Rails.root.join("config/importmap.rb").exist? %>
+    <%= javascript_importmap_tags %>
+  <% else %>
+    <%= javascript_include_tag "application", "data-turbo-track": "reload", type: "module" %>
+  <% end %>
   <%= stylesheet_link_tag "application", "data-turbo-track": "reload" %>
 </head>
 <body>
