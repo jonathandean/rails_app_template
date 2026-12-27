@@ -293,7 +293,9 @@ after_bundle do
     if is_using_postgres
       # The Sidekiq PostgreSQL configuration has no queue database.
       gsub_file "config/environments/production.rb", /^[ \t]*config\.solid_queue\.connects_to[ \t]*=.*\n/, ""
-      gsub_file "config/puma.rb", /^(?:# Run the Solid Queue supervisor.*\n)?plugin :solid_queue.*\n\n?/, ""
+      if File.exist?("config/puma.rb")
+        gsub_file "config/puma.rb", /^(?:# Run the Solid Queue supervisor.*\n)?plugin :solid_queue.*\n\n?/, ""
+      end
       if File.exist?("config/deploy.yml")
         gsub_file "config/deploy.yml", /^(?:    # Run the Solid Queue Supervisor.*\n    # When you start using multiple servers.*\n)?    SOLID_QUEUE_IN_PUMA:.*\n\n?/, ""
         # Kamal requires a mapping for env.clear if the key is present.

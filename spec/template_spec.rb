@@ -759,6 +759,10 @@ RSpec.describe "template.rb" do
         RUBY
       end
 
+      it "does not edit Puma configuration when it is absent" do
+        expect(h.gsubbed_files.map { |action| action.args.first }).not_to include("config/puma.rb")
+      end
+
       it "does not edit Kamal configuration when it is absent" do
         expect(h.gsubbed_files.map { |action| action.args.first }).not_to include("config/deploy.yml")
       end
