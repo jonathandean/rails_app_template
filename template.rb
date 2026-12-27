@@ -301,9 +301,10 @@ if use_react
   end
 
   if File.exist?("Dockerfile")
+    docker_node_version = node_version[/\Av?(\d+(?:\.\d+){0,2})\z/, 1] || "24"
     insert_into_file "Dockerfile", " libssl-dev", after: /^    apt-get install --no-install-recommends -y .*\blibyaml-dev\b/
     insert_into_file "Dockerfile", <<~DOCKER, after: /^ARG RUBY_VERSION=.*\n/
-      ARG NODE_VERSION=#{node_version.delete_prefix("v")}
+      ARG NODE_VERSION=#{docker_node_version}
       FROM docker.io/library/node:${NODE_VERSION}-bookworm-slim AS node
 
     DOCKER

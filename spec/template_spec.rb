@@ -133,6 +133,20 @@ RSpec.describe "template.rb" do
         expect(h.has_command?("npm i vite-plugin-rails")).to be true
       end
 
+      { "" => "24", "lts/krypton" => "24", "22" => "22", "v24.24.0" => "24.24.0" }.each do |version, tag|
+        it "uses Docker Node tag #{tag} for .node-version #{version.inspect}" do
+          harness = TemplateHarness.new(base_answers.merge(react: true))
+          harness.apply(template_path, seed_files: {
+            ".node-version" => "#{version}\n",
+            "Dockerfile" => "ARG RUBY_VERSION=3.4.13\n"
+          })
+
+          expect(harness.inserted_files.map(&:args)).to include(
+            ["Dockerfile", a_string_starting_with("ARG NODE_VERSION=#{tag}\n")]
+          )
+        end
+      end
+
       it "runs inertia:install generator" do
         expect(h.has_generator?("inertia:install")).to be true
       end
