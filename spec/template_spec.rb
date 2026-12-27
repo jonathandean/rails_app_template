@@ -279,6 +279,24 @@ RSpec.describe "template.rb" do
         expect(h.commands).not_to include("bin/rails importmap:install")
       end
     end
+
+    context "when Rails generates esbuild and Tailwind via cssbundling-rails" do
+      subject(:h) do
+        harness = TemplateHarness.new(base_answers.merge(importmaps: false))
+        harness.apply(template_path, seed_files: {
+          "Gemfile" => "gem \"jsbundling-rails\"\ngem \"cssbundling-rails\"\n",
+        })
+        harness
+      end
+
+      it "does not run the tailwindcss-rails installer" do
+        expect(h.has_command?("bin/rails tailwindcss:install")).to be false
+      end
+
+      it "leaves Procfile.dev to the JavaScript and CSS bundling installers" do
+        expect(h.has_created_file?("Procfile.dev")).to be false
+      end
+    end
   end
 
   # ---------------------------------------------------------------------------
