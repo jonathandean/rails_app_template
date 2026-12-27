@@ -43,7 +43,7 @@ use_importmaps = false
 if use_react
   gem "inertia_rails"
   gem "vite_rails"
-  create_file "Procfile.dev", "vite: bin/vite dev\nweb: bin/rails server\n"
+  create_file "Procfile.dev", "web: bin/rails server\nvite: bin/vite dev\n"
 else
   use_cssbundling = File.exist?("Gemfile") && File.read("Gemfile").match?(/^\s*gem\s+["']cssbundling-rails["']/)
 
@@ -67,7 +67,7 @@ else
   use_importmaps = yes_default?("Are you using importmaps? (Select no if using esbuild or other, yes if you made no selection or specified importmaps)", default: true, use_defaults: use_defaults)
   copy_file "templates/view_component_preview.html.erb", "app/views/layouts/view_component_preview.html.erb"
 
-  create_file "Procfile.dev", "css: bin/rails tailwindcss:watch\nweb: bin/rails server\n" unless use_cssbundling
+  create_file "Procfile.dev", "web: bin/rails server\ncss: bin/rails tailwindcss:watch\n" unless use_cssbundling
 end
 
 use_shadcn = false
@@ -676,13 +676,15 @@ EOS
     create_file "bin/dev", <<~SH, force: true
       #!/usr/bin/env sh
 
-      bin/overmind start -f Procfile.dev
+      export PORT="${PORT:-3000}"
+      exec bin/overmind start -f Procfile.dev "$@"
     SH
   else
     create_file "bin/dev", <<~SH, force: true
       #!/usr/bin/env sh
 
-      bundle exec foreman start -f Procfile.dev
+      export PORT="${PORT:-3000}"
+      exec bundle exec foreman start -f Procfile.dev "$@"
     SH
   end
   run "chmod +x bin/dev"
