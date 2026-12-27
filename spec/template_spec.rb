@@ -64,8 +64,8 @@ RSpec.describe "template.rb" do
       expect(h.has_copied_file?("app/cli/example_subcommand.rb")).to be true
     end
 
-    it "copies bin/ci" do
-      expect(h.has_copied_file?("bin/ci")).to be true
+    it "renders bin/ci" do
+      expect(h.templated_content("bin/ci")).to include("STEPS = {")
     end
 
     it "copies application_service.rb" do
@@ -365,10 +365,10 @@ RSpec.describe "template.rb" do
     context "when using importmaps" do
       subject(:h) { run_template(react: false, importmaps: true) }
 
-      it "copies importmaps layout template" do
+      it "copies the preview layout template" do
         expect(h.has_copied_file?("app/views/layouts/view_component_preview.html.erb")).to be true
         src = h.copied_files.find { |f| f[:dest] == "app/views/layouts/view_component_preview.html.erb" }
-        expect(src[:src]).to include("importmaps")
+        expect(src[:src]).to eq("templates/view_component_preview.html.erb")
       end
 
       it "installs importmap when it has not been installed" do
@@ -379,10 +379,10 @@ RSpec.describe "template.rb" do
     context "when using esbuild (not importmaps)" do
       subject(:h) { run_template(react: false, importmaps: false) }
 
-      it "copies esbuild layout template" do
+      it "copies the preview layout template" do
         expect(h.has_copied_file?("app/views/layouts/view_component_preview.html.erb")).to be true
         src = h.copied_files.find { |f| f[:dest] == "app/views/layouts/view_component_preview.html.erb" }
-        expect(src[:src]).to include("esbuild")
+        expect(src[:src]).to eq("templates/view_component_preview.html.erb")
       end
 
       it "does not install importmap" do
@@ -613,6 +613,25 @@ RSpec.describe "template.rb" do
   end
 
   # ---------------------------------------------------------------------------
+  # bin/ci test step
+  # ---------------------------------------------------------------------------
+  describe "bin/ci test step" do
+    it "runs Minitest by default" do
+      ci = run_template(rspec: false).templated_content("bin/ci")
+      expect(ci).to include('"test" => "bin/rails test"')
+      expect(ci).to include("bin/ci --only test")
+      expect(ci).not_to include("rspec")
+    end
+
+    it "runs RSpec when chosen" do
+      ci = run_template(rspec: true).templated_content("bin/ci")
+      expect(ci).to include('"rspec" => "bundle exec rspec"')
+      expect(ci).to include("bin/ci --only rspec")
+      expect(ci).not_to include("bin/rails test")
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   # RSpec option
   # ---------------------------------------------------------------------------
   describe "RSpec option" do
@@ -678,7 +697,7 @@ RSpec.describe "template.rb" do
       end
 
       it "does NOT use the database-pg-sidekiq template" do
-        expect(h.templated_files).to be_empty
+        expect(h.templated_content("config/database.yml")).to be_nil
       end
     end
 
@@ -1204,7 +1223,7 @@ RSpec.describe "template.rb" do
 
     it "copies esbuild preview layout" do
       src = h.copied_files.find { |f| f[:dest] == "app/views/layouts/view_component_preview.html.erb" }
-      expect(src[:src]).to include("esbuild")
+      expect(src[:src]).to eq("templates/view_component_preview.html.erb")
     end
 
     it "does not generate rspec:install or User model" do
@@ -1361,7 +1380,7 @@ RSpec.describe "template.rb" do
     subject(:h) { run_template(postgres: true, sidekiq: false) }
 
     it "does NOT use the database-pg-sidekiq template" do
-      expect(h.templated_files).to be_empty
+      expect(h.templated_content("config/database.yml")).to be_nil
     end
   end
 
@@ -1382,7 +1401,7 @@ RSpec.describe "template.rb" do
 
     it "uses importmaps layout" do
       src = h.copied_files.find { |f| f[:dest] == "app/views/layouts/view_component_preview.html.erb" }
-      expect(src[:src]).to include("importmaps")
+      expect(src[:src]).to eq("templates/view_component_preview.html.erb")
     end
 
     it "does not reinstall importmap over the Rails-generated Hotwire pins" do

@@ -640,8 +640,7 @@ with some basic comparisons between the two: https://stackoverflow.com/questions
 It also includes [factory_bot](https://github.com/thoughtbot/factory_bot_rails) to use simple factory definitions over fixtures.
 
 If you prefer to use [standard Rails tests via minitest](https://guides.rubyonrails.org/testing.html) do not include the `--skip-test`
-flag during app generation and update `bin/ci` accordingly to run those instead of `rspec`. It shouldn't hurt anything to have
-`rspec` configured but scanning `template.rb` could give you some clues on how to remove it to reduce the app bundle size.
+flag during app generation and answer no when asked about RSpec. `bin/ci` will then run `bin/rails test`.
 
 ### CI runner
 
@@ -651,15 +650,15 @@ To make it easier to run tests locally and on a CI server you can simply go to t
 bin/ci
 ```
 
-This will run rspec tests, brakeman, and audit your gems for security updates. Use can use the following to adjust what runs:
+This will run your tests (Minitest by default, RSpec if you chose it), brakeman, and audit your gems for security updates. Use can use the following to adjust what runs:
 
 ```
 bin/ci --only brakeman
 bin/ci --only bundle-audit
-bin/ci --only rspec
+bin/ci --only test # or rspec
 bin/ci --no-brakeman
 bin/ci --no-bundle-audit
-bin/ci --no-rspec
+bin/ci --no-test # or rspec
 ```
 
 To define a new step in the CI flow edit the `STEPS` in `bin/ci`
