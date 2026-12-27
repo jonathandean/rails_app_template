@@ -300,7 +300,7 @@ after_bundle do
       if File.exist?("config/deploy.yml")
         gsub_file "config/deploy.yml", /^(?:    # Run the Solid Queue Supervisor.*\n    # When you start using multiple servers.*\n)?    SOLID_QUEUE_IN_PUMA:.*\n\n?/, ""
         # Kamal requires a mapping for env.clear if the key is present.
-        gsub_file "config/deploy.yml", /^  clear:\n(?=(?: *#.*\n|\n)*+(?! {3,}\S))/, "  # clear:\n"
+        gsub_file "config/deploy.yml", /^  (clear:[ \t]*(?:#.*)?\n)(?=(?:[ \t]*(?:#.*)?\n)*+(?! {3,}\S))/, "  # \\1"
       end
     end
   end

@@ -815,6 +815,21 @@ RSpec.describe "template.rb" do
 
           expect(deploy.dig("env", "clear")).to eq("WEB_CONCURRENCY" => 2)
         end
+
+        it "preserves variables after a whitespace-only line" do
+          configured = deploy_yml.sub("    # WEB_CONCURRENCY", "    \n    WEB_CONCURRENCY")
+          deploy = YAML.safe_load(apply_substitutions("config/deploy.yml", configured))
+
+          expect(deploy.dig("env", "clear")).to eq("WEB_CONCURRENCY" => 2)
+        end
+
+        it "comments out an empty clear mapping with an inline comment" do
+          configured = deploy_yml.sub("clear:", "clear: # Public environment")
+          rewritten = apply_substitutions("config/deploy.yml", configured)
+
+          expect(YAML.safe_load(rewritten).fetch("env")).to eq("secret" => ["RAILS_MASTER_KEY"])
+          expect(rewritten).to include("  # clear: # Public environment")
+        end
       end
     end
 
