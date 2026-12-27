@@ -175,16 +175,18 @@ if add_ruby_native
   gem "ruby_native"
 end
 
-# Do not commit local env var files to version control as they may have sensitive credentials or dev-only config
-append_to_file ".gitignore", <<-EOS
+unless options[:skip_git]
+  # Do not commit local env var files to version control as they may have sensitive credentials or dev-only config
+  append_to_file ".gitignore", <<~EOS
 
-# Local-only environment variables
-# See https://github.com/bkeepers/dotenv#should-i-commit-my-env-file
-.env.development.local
-.env.test.local
-.env.production.local
-.env.local
-EOS
+    # Local-only environment variables
+    # See https://github.com/bkeepers/dotenv#should-i-commit-my-env-file
+    .env.development.local
+    .env.test.local
+    .env.production.local
+    .env.local
+  EOS
+end
 
 # Create a command line interface runner for thor so you can run it as `bin/cli subcommand`
 copy_file "templates/cli/cli.rb", "bin/cli"
@@ -555,11 +557,13 @@ EOS
       ruby_native_heading.strip
   end
 
-  git :init
+  unless options[:skip_git]
+    git :init
 
-  if yes_default?("Should we commit your empty app to git?", default: true, use_defaults: use_defaults)
-    git add: '.'
-    git commit: "-a -m 'Initial commit'"
+    if yes_default?("Should we commit your empty app to git?", default: true, use_defaults: use_defaults)
+      git add: '.'
+      git commit: "-a -m 'Initial commit'"
+    end
   end
 
   jobs_ui_name = use_mission_control ? "Mission Control Jobs" : "Sidekiq Web"

@@ -911,6 +911,22 @@ RSpec.describe "template.rb" do
     end
   end
 
+  describe "--skip-git" do
+    subject(:h) do
+      harness = TemplateHarness.new(base_answers.merge(git_commit: true), skip_git: true)
+      harness.apply(template_path)
+      harness
+    end
+
+    it "does not append to .gitignore" do
+      expect(h.appended_files.map { |action| action.args.first }).not_to include(".gitignore")
+    end
+
+    it "does not run any git commands" do
+      expect(h.git_commands).to be_empty
+    end
+  end
+
   # ---------------------------------------------------------------------------
   # Gem group assignments
   # ---------------------------------------------------------------------------
