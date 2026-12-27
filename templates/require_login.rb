@@ -12,7 +12,7 @@ module RequireLogin
           render json: {
             success: false,
             message: "Authentication required.",
-            timestamp: DateTime.now.strftime('%Q').to_i
+            timestamp: DateTime.now.strftime("%Q").to_i
           }, status: :forbidden
         }
         format.html {
