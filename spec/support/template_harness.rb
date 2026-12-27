@@ -40,12 +40,13 @@ class TemplateHarness
     "Node.js version"           => :node_version,
   }.freeze
 
-  attr_reader :actions
+  attr_reader :actions, :options
 
   # +answers+ is a Hash of symbol => value (Boolean for yes?/no?, String for ask).
   # Any prompt whose mapped symbol is absent from +answers+ raises.
-  def initialize(answers = {})
+  def initialize(answers = {}, options = {})
     @answers = answers
+    @options = options
     @actions = []
     @gem_group_stack = []
     @after_bundle_blocks = []
@@ -167,8 +168,8 @@ class TemplateHarness
     record(:generate, args)
   end
 
-  def run(command, *_opts)
-    record(:run, [command])
+  def run(command, options = {})
+    record(:run, [command], options)
   end
 
   def git(*args)
