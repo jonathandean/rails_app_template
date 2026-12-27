@@ -1,3 +1,5 @@
+require "shellwords"
+
 RSpec.describe "template.rb" do
   let(:template_path) { File.expand_path("../template.rb", __dir__) }
 
@@ -278,14 +280,24 @@ RSpec.describe "template.rb" do
         expect(gem_action.options[:git]).to eq("https://github.com/jonathandean/shadcn-rails.git")
       end
 
-      it "generates all shadcn-ui components" do
-        %w[accordion alert alert-dialog badge button card checkbox collapsible
-           combobox command context-menu dialog dropdown-menu dropzone filter
-           forms hover-card input label menubar navigation-menu popover progress
-           radio-group scroll-area select separator sheet skeleton slider switch
-           table tabs textarea toast toggle tooltip].each do |component|
-          expect(h.has_generator?("shadcn-ui #{component}")).to be true
-        end
+      it "generates all shadcn-ui components in a single Rails runner" do
+        runs = h.actions_of(:run).select { |a| a.args.first.include?("shadcn-ui") }
+        expect(runs.size).to eq(1)
+        command = Shellwords.split(runs.first.args.first)
+        expect(command.take(2)).to eq(%w[bin/rails runner])
+        expect(command.drop(3)).to eq(%w[
+          accordion alert alert-dialog badge button card checkbox collapsible
+          combobox command context-menu dialog dropdown-menu dropzone filter forms
+          hover-card input label menubar navigation-menu popover progress radio-group
+          scroll-area select separator sheet skeleton slider switch table tabs
+          textarea toast toggle tooltip
+        ])
+        expect(h.generators.none? { |g| g.include?("shadcn-ui") }).to be true
+      end
+
+      it "aborts if shadcn-ui generation fails" do
+        batch = h.actions_of(:run).find { |a| a.args.first.include?("shadcn-ui") }
+        expect(batch.options).to include(abort_on_failure: true)
       end
     end
 
@@ -298,6 +310,7 @@ RSpec.describe "template.rb" do
 
       it "does NOT run shadcn-ui generators" do
         expect(h.generators.none? { |g| g.include?("shadcn-ui") }).to be true
+        expect(h).not_to have_command("shadcn-ui")
       end
     end
 
@@ -310,6 +323,7 @@ RSpec.describe "template.rb" do
 
       it "does NOT run shadcn-ui generators" do
         expect(h.generators.none? { |g| g.include?("shadcn-ui") }).to be true
+        expect(h).not_to have_command("shadcn-ui")
       end
     end
   end

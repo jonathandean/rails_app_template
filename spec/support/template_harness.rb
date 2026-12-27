@@ -163,8 +163,8 @@ class TemplateHarness
     record(:generate, args)
   end
 
-  def run(command, *_opts)
-    record(:run, [command])
+  def run(command, options = {})
+    record(:run, [command], options)
   end
 
   def git(*args)
