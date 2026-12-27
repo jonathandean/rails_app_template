@@ -45,6 +45,8 @@ if use_react
   gem "vite_rails"
   create_file "Procfile.dev", "vite: bin/vite dev\nweb: bin/rails server\n"
 else
+  use_cssbundling = File.exist?("Gemfile") && File.read("Gemfile").match?(/^\s*gem\s+["']cssbundling-rails["']/)
+
   # View components for portions of views with more complex logic
   gem "view_component"
   gem_group :development do
@@ -69,7 +71,7 @@ else
     copy_file "templates/view_component_preview_esbuild.html.erb", "app/views/layouts/view_component_preview.html.erb"
   end
 
-  create_file "Procfile.dev", "css: bin/rails tailwindcss:watch\nweb: bin/rails server\n"
+  create_file "Procfile.dev", "css: bin/rails tailwindcss:watch\nweb: bin/rails server\n" unless use_cssbundling
 end
 
 use_shadcn = false
@@ -292,7 +294,7 @@ after_bundle do
     gsub_file "vite.config.ts", "import RubyPlugin from 'vite-plugin-ruby'", "import ViteRails from 'vite-plugin-rails'"
     gsub_file "vite.config.ts", "RubyPlugin()", "ViteRails()"
   else
-    run "bin/rails tailwindcss:install"
+    run "bin/rails tailwindcss:install" unless use_cssbundling
 
     if use_importmaps
       run "bin/rails importmap:install"
