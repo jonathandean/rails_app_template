@@ -190,7 +190,8 @@ copy_file "templates/cli/example_subcommand.rb", "app/cli/example_subcommand.rb"
 
 # Create a runner for your tests by running `bin/ci` (ci standing for continuous integration).
 # Rails 8.1+ ships its own bin/ci, so force-overwrite it with this template's version.
-copy_file "templates/ci.rb", "bin/ci", force: true
+@rspec = rspec
+template "templates/ci.rb.erb", "bin/ci", force: true
 
 if sidekiq
   # Configure sidekiq

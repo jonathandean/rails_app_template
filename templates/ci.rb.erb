@@ -8,7 +8,7 @@
 # Examples:
 #
 #   bin/ci --no-brakeman
-#   bin/ci --only rspec
+#   bin/ci --only <%= @rspec ? "rspec" : "test" %>
 
 require "open3"
 require "optparse"
@@ -18,7 +18,11 @@ require "optparse"
 STEPS = {
   "bundle-audit" => "bundle audit check --update",
   "brakeman" => "bundle exec brakeman",
+<%- if @rspec -%>
   "rspec" => "bundle exec rspec"
+<%- else -%>
+  "test" => "bin/rails test"
+<%- end -%>
 }
 
 def perform_step(name, cmd)

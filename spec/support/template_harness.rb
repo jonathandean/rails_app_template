@@ -9,6 +9,8 @@
 #   harness.apply("template.rb")
 #   expect(harness).to have_gem("lograge")
 
+require "erb"
+
 class TemplateHarness
   # Structured action record
   Action = Struct.new(:type, :args, :options, :group, keyword_init: true)
@@ -108,7 +110,9 @@ class TemplateHarness
   end
 
   def template(src, dest = src, *_opts)
-    record(:template, [src, dest])
+    source = File.expand_path("../../#{src}", __dir__)
+    content = ERB.new(File.read(source), trim_mode: "-").result(binding)
+    record(:template, [src, dest, content])
   end
 
   def append_to_file(path, content = nil, *_opts, &block)
@@ -238,6 +242,10 @@ class TemplateHarness
 
   def templated_files
     actions_of(:template).map { |a| { src: a.args[0], dest: a.args[1] } }
+  end
+
+  def templated_content(dest)
+    actions_of(:template).find { |a| a.args[1] == dest }&.args&.fetch(2)
   end
 
   def created_files
