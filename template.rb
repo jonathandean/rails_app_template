@@ -447,7 +447,12 @@ AUTH0_DOMAIN="#{auth0_domain}"
 
       t.string :auth0_id, null: #{allow_guest_users ? 'true': 'false'}
     EOS
-    insert_into_file migration_filename, ", id: :uuid", after: "create_table :users"
+    if is_using_postgres
+      insert_into_file migration_filename, ", id: :uuid", after: "create_table :users"
+    else
+      insert_into_file migration_filename, ", id: :string", after: "create_table :users"
+      insert_into_file "app/models/user.rb", "\n  before_create { self.id ||= SecureRandom.uuid }", after: "ApplicationRecord"
+    end
     insert_into_file migration_filename, migration_code, before: "t.timestamps"
     if allow_guest_users
       guest_method = <<-EOS

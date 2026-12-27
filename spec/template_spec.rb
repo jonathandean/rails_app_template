@@ -619,6 +619,13 @@ RSpec.describe "template.rb" do
         expect(h.has_generator?("model User")).to be true
       end
 
+      it "uses a string primary key and generates UUIDs for SQLite users" do
+        expect(h.inserted_files).to include(
+          have_attributes(args: [anything, ", id: :string"], options: { after: "create_table :users" }),
+          have_attributes(args: ["app/models/user.rb", include("SecureRandom.uuid")])
+        )
+      end
+
       it "generates User controller" do
         expect(h.has_generator?("controller User show")).to be true
       end
@@ -670,6 +677,19 @@ RSpec.describe "template.rb" do
         migration_inserts = h.inserted_files.select { |a| a.args[1].to_s.include?("auth0_id") }
         auth0_id_insert = migration_inserts.find { |a| a.args[1].include?("null: true") }
         expect(auth0_id_insert).not_to be_nil
+      end
+    end
+
+    context "when enabled with PostgreSQL" do
+      subject(:h) { run_template(auth0_answers.merge(postgres: true)) }
+
+      it "retains the native UUID primary key without a model-side default" do
+        expect(h.inserted_files).to include(
+          have_attributes(args: [anything, ", id: :uuid"], options: { after: "create_table :users" })
+        )
+        expect(h.inserted_files).not_to include(
+          have_attributes(args: ["app/models/user.rb", include("SecureRandom.uuid")])
+        )
       end
     end
 
