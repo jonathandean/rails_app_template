@@ -27,7 +27,7 @@ STEPS = {
 
 def perform_step(name, cmd)
   Open3.popen3(cmd) do |stdin, stdout, stderr, thread|
-    { STDOUT => stdout, STDERR => stderr }.each do |output, input|
+    readers = { STDOUT => stdout, STDERR => stderr }.map do |output, input|
       Thread.new do
         last_char = nil
         while char = input.getc do
@@ -41,6 +41,7 @@ def perform_step(name, cmd)
     end
 
     thread.join
+    readers.each(&:join)
 
     status = thread.value
     unless status.success?

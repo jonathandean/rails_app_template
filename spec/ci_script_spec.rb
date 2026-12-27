@@ -14,18 +14,32 @@ RSpec.describe "templates/ci.rb.erb" do
   # Runs the rendered script with stand-in `bundle` and `bin/rails` commands
   # that log their arguments, and returns the logged calls alongside the
   # script's output.
-  def run_ci(*args, rspec:)
+  def run_ci(*args, rspec:, step_script: "")
     Dir.mktmpdir do |dir|
       log = "#{dir}/calls.log"
       File.write(log, "")
       FileUtils.mkdir("#{dir}/bin")
       %w[bundle rails].each do |name|
-        File.write("#{dir}/bin/#{name}", "#!/bin/sh\necho \"#{name} $@\" >> '#{log}'\n", perm: 0o755)
+        File.write("#{dir}/bin/#{name}", "#!/bin/sh\necho \"#{name} $@\" >> '#{log}'\n#{step_script}", perm: 0o755)
       end
       File.write("#{dir}/bin/ci", render_ci(rspec: rspec))
       env = { "PATH" => "#{dir}/bin:#{ENV["PATH"]}" }
-      _stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, "bin/ci", *args, chdir: dir)
-      [File.readlines(log, chomp: true), stderr, status]
+      stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, "bin/ci", *args, chdir: dir)
+      [File.readlines(log, chomp: true), stderr, status, stdout]
+    end
+  end
+
+  [0, 7].each do |exit_status|
+    it "drains both output streams when the step exits with #{exit_status}", :aggregate_failures do
+      # A background process keeps the output pipes open after the step exits.
+      step_script = <<~'SH' + "exit #{exit_status}\n"
+        (sleep 0.15; printf 'stdout first\nstdout last'; printf 'stderr first\nstderr last' >&2) &
+      SH
+      _calls, stderr, status, stdout = run_ci("--only", "rspec", rspec: true, step_script: step_script)
+
+      expect(status.exitstatus).to eq(exit_status)
+      expect(stdout).to eq("[rspec] stdout first\n[rspec] stdout last")
+      expect(stderr).to eq("[rspec] stderr first\n[rspec] stderr last")
     end
   end
 
