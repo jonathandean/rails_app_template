@@ -175,16 +175,18 @@ if add_ruby_native
   gem "ruby_native"
 end
 
-# Do not commit local env var files to version control as they may have sensitive credentials or dev-only config
-append_to_file ".gitignore", <<-EOS
+unless options[:skip_git]
+  # Do not commit local env var files to version control as they may have sensitive credentials or dev-only config
+  append_to_file ".gitignore", <<~EOS
 
-# Local-only environment variables
-# See https://github.com/bkeepers/dotenv#should-i-commit-my-env-file
-.env.development.local
-.env.test.local
-.env.production.local
-.env.local
-EOS
+    # Local-only environment variables
+    # See https://github.com/bkeepers/dotenv#should-i-commit-my-env-file
+    .env.development.local
+    .env.test.local
+    .env.production.local
+    .env.local
+  EOS
+end
 
 # Create a command line interface runner for thor so you can run it as `bin/cli subcommand`
 copy_file "templates/cli/cli.rb", "bin/cli"
@@ -192,7 +194,8 @@ copy_file "templates/cli/example_subcommand.rb", "app/cli/example_subcommand.rb"
 
 # Create a runner for your tests by running `bin/ci` (ci standing for continuous integration).
 # Rails 8.1+ ships its own bin/ci, so force-overwrite it with this template's version.
-copy_file "templates/ci.rb", "bin/ci", force: true
+@rspec = rspec
+template "templates/ci.rb.erb", "bin/ci", force: true
 
 if sidekiq
   # Configure sidekiq
@@ -304,43 +307,20 @@ after_bundle do
     end
 
     if use_shadcn
-      generate "shadcn-ui accordion"
-      generate "shadcn-ui alert"
-      generate "shadcn-ui alert-dialog"
-      generate "shadcn-ui badge"
-      generate "shadcn-ui button"
-      generate "shadcn-ui card"
-      generate "shadcn-ui checkbox"
-      generate "shadcn-ui collapsible"
-      generate "shadcn-ui combobox"
-      generate "shadcn-ui command"
-      generate "shadcn-ui context-menu"
-      generate "shadcn-ui dialog"
-      generate "shadcn-ui dropdown-menu"
-      generate "shadcn-ui dropzone"
-      generate "shadcn-ui filter"
-      generate "shadcn-ui forms"
-      generate "shadcn-ui hover-card"
-      generate "shadcn-ui input"
-      generate "shadcn-ui label"
-      generate "shadcn-ui menubar"
-      generate "shadcn-ui navigation-menu"
-      generate "shadcn-ui popover"
-      generate "shadcn-ui progress"
-      generate "shadcn-ui radio-group"
-      generate "shadcn-ui scroll-area"
-      generate "shadcn-ui select"
-      generate "shadcn-ui separator"
-      generate "shadcn-ui sheet"
-      generate "shadcn-ui skeleton"
-      generate "shadcn-ui slider"
-      generate "shadcn-ui switch"
-      generate "shadcn-ui table"
-      generate "shadcn-ui tabs"
-      generate "shadcn-ui textarea"
-      generate "shadcn-ui toast"
-      generate "shadcn-ui toggle"
-      generate "shadcn-ui tooltip"
+      components = %w[
+        accordion alert alert-dialog badge button card checkbox collapsible
+        combobox command context-menu dialog dropdown-menu dropzone filter forms
+        hover-card input label menubar navigation-menu popover progress radio-group
+        scroll-area select separator sheet skeleton slider switch table tabs
+        textarea toast toggle tooltip
+      ]
+      install_components = <<~RUBY
+        Rails.application.load_generators
+        ARGV.each do |component|
+          Rails::Generators.invoke("shadcn-ui", [component], behavior: :invoke, destination_root: Rails.root)
+        end
+      RUBY
+      run "bin/rails runner '#{install_components}' #{components.join(" ")}", abort_on_failure: true
     end
   end
 
@@ -449,9 +429,14 @@ AUTH0_DOMAIN="#{auth0_domain}"
     allow_guest_users = yes_default?("Do you want to support guest user accounts?", default: false, use_defaults: use_defaults)
     migration_code = <<-EOS
 
-      t.string :auth0_id, null: #{allow_guest_users ? 'true': 'false'}
+      t.string :auth0_id, null: #{allow_guest_users ? 'true': 'false'}, index: { unique: true }
     EOS
-    insert_into_file migration_filename, ", id: :uuid", after: "create_table :users"
+    if is_using_postgres
+      insert_into_file migration_filename, ", id: :uuid", after: "create_table :users"
+    else
+      insert_into_file migration_filename, ", id: :string", after: "create_table :users"
+      insert_into_file "app/models/user.rb", "\n  before_create { self.id ||= SecureRandom.uuid }", after: "ApplicationRecord"
+    end
     insert_into_file migration_filename, migration_code, before: "t.timestamps"
     if allow_guest_users
       guest_method = <<-EOS
@@ -578,11 +563,13 @@ EOS
       ruby_native_heading.strip
   end
 
-  git :init
+  unless options[:skip_git]
+    git :init
 
-  if yes_default?("Should we commit your empty app to git?", default: true, use_defaults: use_defaults)
-    git add: '.'
-    git commit: "-a -m 'Initial commit'"
+    if yes_default?("Should we commit your empty app to git?", default: true, use_defaults: use_defaults)
+      git add: '.'
+      git commit: "-a -m 'Initial commit'"
+    end
   end
 
   jobs_ui_name = use_mission_control ? "Mission Control Jobs" : "Sidekiq Web"

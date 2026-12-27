@@ -1,3 +1,5 @@
+require "shellwords"
+
 RSpec.describe "template.rb" do
   let(:template_path) { File.expand_path("../template.rb", __dir__) }
 
@@ -59,8 +61,8 @@ RSpec.describe "template.rb" do
       expect(h.has_copied_file?("app/cli/example_subcommand.rb")).to be true
     end
 
-    it "copies bin/ci" do
-      expect(h.has_copied_file?("bin/ci")).to be true
+    it "renders bin/ci" do
+      expect(h.templated_content("bin/ci")).to include("STEPS = {")
     end
 
     it "copies application_service.rb" do
@@ -312,14 +314,24 @@ RSpec.describe "template.rb" do
         expect(gem_action.options[:git]).to eq("https://github.com/jonathandean/shadcn-rails.git")
       end
 
-      it "generates all shadcn-ui components" do
-        %w[accordion alert alert-dialog badge button card checkbox collapsible
-           combobox command context-menu dialog dropdown-menu dropzone filter
-           forms hover-card input label menubar navigation-menu popover progress
-           radio-group scroll-area select separator sheet skeleton slider switch
-           table tabs textarea toast toggle tooltip].each do |component|
-          expect(h.has_generator?("shadcn-ui #{component}")).to be true
-        end
+      it "generates all shadcn-ui components in a single Rails runner" do
+        runs = h.actions_of(:run).select { |a| a.args.first.include?("shadcn-ui") }
+        expect(runs.size).to eq(1)
+        command = Shellwords.split(runs.first.args.first)
+        expect(command.take(2)).to eq(%w[bin/rails runner])
+        expect(command.drop(3)).to eq(%w[
+          accordion alert alert-dialog badge button card checkbox collapsible
+          combobox command context-menu dialog dropdown-menu dropzone filter forms
+          hover-card input label menubar navigation-menu popover progress radio-group
+          scroll-area select separator sheet skeleton slider switch table tabs
+          textarea toast toggle tooltip
+        ])
+        expect(h.generators.none? { |g| g.include?("shadcn-ui") }).to be true
+      end
+
+      it "aborts if shadcn-ui generation fails" do
+        batch = h.actions_of(:run).find { |a| a.args.first.include?("shadcn-ui") }
+        expect(batch.options).to include(abort_on_failure: true)
       end
     end
 
@@ -332,6 +344,7 @@ RSpec.describe "template.rb" do
 
       it "does NOT run shadcn-ui generators" do
         expect(h.generators.none? { |g| g.include?("shadcn-ui") }).to be true
+        expect(h).not_to have_command("shadcn-ui")
       end
     end
 
@@ -344,6 +357,7 @@ RSpec.describe "template.rb" do
 
       it "does NOT run shadcn-ui generators" do
         expect(h.generators.none? { |g| g.include?("shadcn-ui") }).to be true
+        expect(h).not_to have_command("shadcn-ui")
       end
     end
   end
@@ -491,6 +505,25 @@ RSpec.describe "template.rb" do
   end
 
   # ---------------------------------------------------------------------------
+  # bin/ci test step
+  # ---------------------------------------------------------------------------
+  describe "bin/ci test step" do
+    it "runs Minitest by default" do
+      ci = run_template(rspec: false).templated_content("bin/ci")
+      expect(ci).to include('"test" => "bin/rails test"')
+      expect(ci).to include("bin/ci --only test")
+      expect(ci).not_to include("rspec")
+    end
+
+    it "runs RSpec when chosen" do
+      ci = run_template(rspec: true).templated_content("bin/ci")
+      expect(ci).to include('"rspec" => "bundle exec rspec"')
+      expect(ci).to include("bin/ci --only rspec")
+      expect(ci).not_to include("bin/rails test")
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   # RSpec option
   # ---------------------------------------------------------------------------
   describe "RSpec option" do
@@ -556,7 +589,7 @@ RSpec.describe "template.rb" do
       end
 
       it "does NOT use the database-pg-sidekiq template" do
-        expect(h.templated_files).to be_empty
+        expect(h.templated_content("config/database.yml")).to be_nil
       end
     end
 
@@ -653,6 +686,13 @@ RSpec.describe "template.rb" do
         expect(h.has_generator?("model User")).to be true
       end
 
+      it "uses a string primary key and generates UUIDs for SQLite users" do
+        expect(h.inserted_files).to include(
+          have_attributes(args: [anything, ", id: :string"], options: { after: "create_table :users" }),
+          have_attributes(args: ["app/models/user.rb", include("SecureRandom.uuid")])
+        )
+      end
+
       it "generates User controller" do
         expect(h.has_generator?("controller User show")).to be true
       end
@@ -674,6 +714,12 @@ RSpec.describe "template.rb" do
 
       it "does NOT add guest_login route when guest is declined" do
         expect(h.has_route?("guest_login")).to be false
+      end
+
+      it "adds a unique index on auth0_id" do
+        expect(h.inserted_files.map { |a| a.args[1] }).to include(
+          a_string_including("t.string :auth0_id, null: false, index: { unique: true }")
+        )
       end
     end
 
@@ -700,10 +746,29 @@ RSpec.describe "template.rb" do
         expect(h.has_route?("guest_login")).to be true
       end
 
+      it "adds a unique index on the nullable auth0_id" do
+        expect(h.inserted_files.map { |a| a.args[1] }).to include(
+          a_string_including("t.string :auth0_id, null: true, index: { unique: true }")
+        )
+      end
+
       it "sets auth0_id null: true in migration (allows null for guests)" do
         migration_inserts = h.inserted_files.select { |a| a.args[1].to_s.include?("auth0_id") }
         auth0_id_insert = migration_inserts.find { |a| a.args[1].include?("null: true") }
         expect(auth0_id_insert).not_to be_nil
+      end
+    end
+
+    context "when enabled with PostgreSQL" do
+      subject(:h) { run_template(auth0_answers.merge(postgres: true)) }
+
+      it "retains the native UUID primary key without a model-side default" do
+        expect(h.inserted_files).to include(
+          have_attributes(args: [anything, ", id: :uuid"], options: { after: "create_table :users" })
+        )
+        expect(h.inserted_files).not_to include(
+          have_attributes(args: ["app/models/user.rb", include("SecureRandom.uuid")])
+        )
       end
     end
 
@@ -894,6 +959,22 @@ RSpec.describe "template.rb" do
       it "does NOT commit" do
         expect(h.git_commands.any? { |a| a.args.any? { |arg| arg.is_a?(Hash) && arg[:commit] } }).to be false
       end
+    end
+  end
+
+  describe "--skip-git" do
+    subject(:h) do
+      harness = TemplateHarness.new(base_answers.merge(git_commit: true), skip_git: true)
+      harness.apply(template_path)
+      harness
+    end
+
+    it "does not append to .gitignore" do
+      expect(h.appended_files.map { |action| action.args.first }).not_to include(".gitignore")
+    end
+
+    it "does not run any git commands" do
+      expect(h.git_commands).to be_empty
     end
   end
 
@@ -1191,7 +1272,7 @@ RSpec.describe "template.rb" do
     subject(:h) { run_template(postgres: true, sidekiq: false) }
 
     it "does NOT use the database-pg-sidekiq template" do
-      expect(h.templated_files).to be_empty
+      expect(h.templated_content("config/database.yml")).to be_nil
     end
   end
 
