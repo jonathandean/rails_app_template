@@ -19,4 +19,16 @@ RSpec.describe "storybook.rb" do
   it "runs npm create storybook" do
     expect(h.has_command?("npm create storybook@latest")).to be true
   end
+
+  it "runs the installer before editing Procfile.dev" do
+    expect(h.actions.map(&:type)).to eq([:run, :append_to_file])
+  end
+
+  it "aborts without editing Procfile.dev when the installer fails" do
+    harness = TemplateHarness.new({})
+    allow(harness).to receive(:run).with("npm create storybook@latest", abort_on_failure: true).and_raise(SystemExit.new(1))
+
+    expect { harness.apply(template_path) }.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
+    expect(harness.appended_files).to be_empty
+  end
 end
