@@ -279,6 +279,33 @@ RSpec.describe "template.rb" do
       expect(install_commands({}, installed.to_h { |f| [f, ""] })).to be_empty
     end
 
+    describe "queue and cable schemas under PostgreSQL's SQL schema format" do
+      let(:database_yml) do
+        "  cache:\n    migrations_paths: db/cache_migrate\n" \
+        "  queue:\n    migrations_paths: db/queue_migrate\n" \
+        "  cable:\n    migrations_paths: db/cable_migrate\n"
+      end
+
+      def patched_database_yml(postgres:)
+        harness = TemplateHarness.new(base_answers.merge(postgres: postgres))
+        harness.apply(template_path, seed_files: { "config/database.yml" => database_yml })
+        harness.gsubbed_files.select { |a| a.args.first == "config/database.yml" }
+          .reduce(database_yml) { |yml, a| yml.gsub(a.args[1], a.args[2]) }
+      end
+
+      it "loads them as Ruby, leaving the cache database on SQL" do
+        expect(patched_database_yml(postgres: true)).to eq(
+          "  cache:\n    migrations_paths: db/cache_migrate\n" \
+          "  queue:\n    migrations_paths: db/queue_migrate\n    schema_format: ruby\n" \
+          "  cable:\n    migrations_paths: db/cable_migrate\n    schema_format: ruby\n"
+        )
+      end
+
+      it "leaves other databases alone" do
+        expect(patched_database_yml(postgres: false)).to eq(database_yml)
+      end
+    end
+
     context "when the app was generated without those gems" do
       let(:gemfile) { %(# gem "solid_queue"\n) }
 

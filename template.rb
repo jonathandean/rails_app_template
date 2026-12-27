@@ -357,6 +357,11 @@ after_bundle do
     run "bin/rails solid_cable:install"
   end
 
+  # Solid Queue and Solid Cable only ship Ruby schemas, which `db:prepare` ignores under the SQL format
+  if is_using_postgres && File.exist?("config/database.yml")
+    gsub_file "config/database.yml", /^( +)migrations_paths: db\/(?:queue|cable)_migrate\n(?! +schema_format:)/, "\\0\\1schema_format: ruby\n"
+  end
+
   if rspec
     # Setup rspec
     generate "rspec:install"
