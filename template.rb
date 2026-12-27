@@ -294,7 +294,7 @@ after_bundle do
   else
     run "bin/rails tailwindcss:install"
 
-    if use_importmaps
+    if use_importmaps && !File.exist?("config/importmap.rb")
       run "bin/rails importmap:install"
     end
 
