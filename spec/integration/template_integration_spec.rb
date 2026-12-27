@@ -11,6 +11,7 @@
 # PostgreSQL combos additionally require `pg_config` (libpq) to build the pg
 # gem; they are skipped automatically when it is unavailable.
 
+require "json"
 require "open3"
 require "tmpdir"
 require "fileutils"
@@ -100,6 +101,68 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
     RUBY
   end
 
+  # Renders a component preview through both Rails' own preview route and Lookbook's.
+  def render_previews(app_path, previews_dir:)
+    FileUtils.mkdir_p(File.join(app_path, previews_dir, "components/previews"))
+    File.write(File.join(app_path, "app/components/probe_component.rb"), <<~RUBY)
+      class ProbeComponent < ViewComponent::Base
+        erb_template "<p>PROBE</p>"
+      end
+    RUBY
+    File.write(File.join(app_path, previews_dir, "components/previews/probe_component_preview.rb"), <<~RUBY)
+      class ProbeComponentPreview < ViewComponent::Preview
+        layout "view_component_preview"
+
+        def default
+          render ProbeComponent.new
+        end
+
+        # @display bg_color red
+        def colored
+          render ProbeComponent.new
+        end
+      end
+    RUBY
+    File.write(File.join(app_path, "tmp/render_previews.rb"), <<~RUBY)
+      require "json"
+      session = ActionDispatch::Integration::Session.new(Rails.application)
+      session.host! "localhost"
+      pages = %w[
+        /rails/view_components/probe_component/default
+        /lookbook/preview/probe/default
+        /lookbook/preview/probe/colored
+      ].to_h do |path|
+        session.get(path)
+        [path, [session.response.status, session.response.body]]
+      end
+      puts "PAGES=" + pages.to_json
+    RUBY
+
+    stdout = stderr = nil
+    Bundler.with_unbundled_env do
+      stdout, stderr, _status = Open3.capture3("bin/rails runner tmp/render_previews.rb", chdir: app_path)
+    end
+    json = stdout[/^PAGES=(.*)$/, 1] or raise "preview render failed:\n#{stderr[-2000..] || stderr}"
+    JSON.parse(json).values
+  end
+
+  shared_examples "renders component previews" do |previews_dir:, script_tag:|
+    it "renders previews with working JavaScript on the Rails and Lookbook routes" do
+      generate_app(app_name, rails_flags: rails_flags, answers: answers) do |app, _stdout, _stderr, _status|
+        rails_route, lookbook, colored = render_previews(app, previews_dir: previews_dir)
+
+        aggregate_failures do
+          [rails_route, lookbook, colored].each do |status, body|
+            expect(status).to eq(200)
+            expect(body).to include("PROBE")
+            expect(body).to match(script_tag)
+          end
+          expect(colored.last).to include('style="background-color:red"')
+        end
+      end
+    end
+  end
+
   shared_examples "a generated app" do |gemfile_includes:, gemfile_excludes:, files_present:|
     it "generates, boots, loads routes, and passes zeitwerk:check" do
       generate_app(app_name, rails_flags: rails_flags, answers: answers) do |app, stdout, stderr, status|
@@ -141,6 +204,23 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
       gemfile_includes: %w[view_component lookbook rspec-rails dotenv-rails mission_control-jobs],
       gemfile_excludes: %w[inertia_rails vite_rails sidekiq omniauth-auth0],
       files_present: ["app/components/.keep", "spec/components/previews/.keep", "bin/cli", "bin/ci"]
+
+    include_examples "renders component previews", previews_dir: "spec", script_tag: /<script type="importmap"/
+  end
+
+  # ---------------------------------------------------------------------------
+  # Hotwire with esbuild: previews load the bundled entry point, not an importmap
+  # ---------------------------------------------------------------------------
+  describe "Hotwire esbuild (minitest, sqlite)" do
+    # use_defaults? n | react? n | importmaps? n | shadcn? n | lograge? n |
+    # sidekiq? n | hashdiff? n | auth0? n | rspec? n | postgres? n |
+    # ruby_native? n | overmind? n | commit? n
+    let(:app_name) { "hotwire_esbuild" }
+    let(:answers) { %w[n n n n n n n n n n n n n] }
+    let(:rails_flags) { "--javascript=esbuild --css=tailwind --skip-system-test" }
+
+    include_examples "renders component previews",
+      previews_dir: "test", script_tag: /<script src="\/assets\/application-[^"]+\.js"[^>]*type="module"/
   end
 
   # ---------------------------------------------------------------------------
