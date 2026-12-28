@@ -195,10 +195,22 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
           workflow = YAML.load_file(File.join(app, ".github/workflows/ci.yml"))
           test_job = workflow.fetch("jobs").fetch("test")
           if postgres
-            expect(test_job.fetch("services").fetch("postgres")).to include("image" => "postgres:16")
+            expect(test_job.fetch("services").fetch("postgres")).to include("image" => "postgres")
           end
           test_steps = test_job.fetch("steps")
           test_step = test_steps.find { |step| step["name"] == "Run tests" }
+          client_step = test_steps.find { |step| step["name"] == "Install matching PostgreSQL client" }
+          if postgres && gemfile_includes.include?("rspec-rails")
+            expect(client_step).to include(
+              "shell" => "bash",
+              "env" => { "POSTGRES_SERVICE_ID" => '${{ job.services.postgres.id }}' },
+              "run" => a_string_including('printenv PG_MAJOR', 'postgresql-client-$pg_major', '>> "$GITHUB_PATH"')
+            )
+            expect(test_steps.index(client_step)).to be < test_steps.index(test_step)
+            expect(test_step.fetch("env")).to include("DATABASE_URL" => "postgres://postgres:postgres@localhost:5432")
+          else
+            expect(client_step).to be_nil
+          end
           test_command = if gemfile_includes.include?("rspec-rails")
             react ? "bin/rails db:prepare && bundle exec rspec" : "bin/rails db:prepare assets:precompile && bundle exec rspec"
           else
@@ -350,6 +362,9 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
         expect(queue_adapter(app, "production")).to eq("sidekiq")
         expect(File.read(File.join(app, "config/puma.rb"))).not_to include("plugin :solid_queue")
         expect(File.read(File.join(app, "config/deploy.yml"))).not_to include("SOLID_QUEUE_IN_PUMA")
+        test_job = YAML.load_file(File.join(app, ".github/workflows/ci.yml")).fetch("jobs").fetch("test")
+        expect(test_job.fetch("services").fetch("postgres")).to include("image" => "postgres")
+        expect(test_job.fetch("steps")).not_to include(a_hash_including("name" => "Install matching PostgreSQL client"))
       end
     end
   end
@@ -445,9 +460,9 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
   end
 
   # ---------------------------------------------------------------------------
-  # React + Postgres + RSpec (no Auth0/Sidekiq)
+  # React + Postgres + RSpec (restored job after --skip-test, no Auth0/Sidekiq)
   # ---------------------------------------------------------------------------
-  describe "React + Postgres + RSpec" do
+  describe "React + Postgres + RSpec with --skip-test" do
     before { skip "requires pg_config (libpq) to build the pg gem" unless pg_available? }
 
     # use_defaults? n | react? y | lograge? n | sidekiq? n | hashdiff? n |
@@ -455,7 +470,7 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
     # commit? n
     let(:app_name) { "react_pg_rspec" }
     let(:answers) { %w[n y n n n n y y n n n] }
-    let(:rails_flags) { "--database=postgresql --css=tailwind --skip-system-test --skip-hotwire --skip-jbuilder" }
+    let(:rails_flags) { "--database=postgresql --css=tailwind --skip-system-test --skip-hotwire --skip-jbuilder --skip-test" }
 
     include_examples "a generated app",
       react: true,

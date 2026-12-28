@@ -293,9 +293,32 @@ if rspec && File.exist?(ci_workflow)
     end
   end
 
-  # Keep the service compatible with the runner's pg_dump when db:prepare dumps a SQL schema.
-  gsub_file ci_workflow, test_job do |job|
-    job.sub(/^        image: postgres$/, "        image: postgres:16")
+  if has_active_record
+    gsub_file ci_workflow, test_job do |job|
+      next job unless job.match?(/^      postgres:\n        image: postgres$/)
+
+      client_step = <<~'YAML'
+        - name: Install matching PostgreSQL client
+          shell: bash
+          env:
+            POSTGRES_SERVICE_ID: ${{ job.services.postgres.id }}
+          run: |
+            pg_major="$(docker exec "$POSTGRES_SERVICE_ID" printenv PG_MAJOR)"
+            client="postgresql-client-$pg_major"
+            sudo apt-get update
+            if ! apt-cache show "$client" > /dev/null 2>&1; then
+              . /etc/os-release
+              sudo install -d /etc/apt/keyrings
+              sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /etc/apt/keyrings/postgresql.asc
+              echo "deb [signed-by=/etc/apt/keyrings/postgresql.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" |
+                sudo tee /etc/apt/sources.list.d/postgresql-client.list > /dev/null
+              sudo apt-get update
+            fi
+            sudo apt-get install --no-install-recommends -y "$client"
+            echo "/usr/lib/postgresql/$pg_major/bin" >> "$GITHUB_PATH"
+      YAML
+      job.sub(/^      - name: Run tests$/) { |step| client_step.gsub(/^(?=.)/, "      ") + "\n" + step }
+    end
   end
 
   prepare_assets = !use_react && File.read("Gemfile").match?(/^\s*gem ["'](?:propshaft|sprockets-rails)["']/)
