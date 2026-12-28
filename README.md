@@ -275,14 +275,16 @@ end
 
 ### Adding a login button
 
+Both Auth0 buttons disable Turbo (`data-turbo="false"`) so the browser follows the Auth0 redirects directly.
+
 ```erb
-<%= button_to 'Login', '/auth/auth0', method: :post %>
+<%= button_to 'Login', '/auth/auth0', method: :post, data: { turbo: false } %>
 ```
 
 ### Adding a logout button
 
 ```erb
-<%= button_to 'Logout', 'auth/logout', method: :get %>
+<%= button_to 'Logout', '/auth/logout', method: :get, data: { turbo: false } %>
 ```
 
 ### Auth0 user profile information
@@ -735,10 +737,12 @@ Hello, world!
 
 ## PostgreSQL optional configuration
 
-If you confirmed you are using PostgreSQL, your  `config/database.yml` was updated to be pre-configured for ENV var use 
-(unless you also said no when asked to overwrite the Rails-provided one.)
+For PostgreSQL apps using Sidekiq, the template uses [`templates/database-pg-sidekiq.yml.erb`](templates/database-pg-sidekiq.yml.erb)
+to replace the Rails-generated `config/database.yml` with an environment-variable-ready version, unless you decline the overwrite.
+For PostgreSQL apps using Solid Queue (the default), the template skips that replacement and prints a reminder to update
+`config/database.yml` yourself.
 
-The variables and defaults are below:
+The Sidekiq configuration's variables and defaults are below:
 ```
 RAILS_MAX_THREADS=5
 DATABASE_PORT=5432
