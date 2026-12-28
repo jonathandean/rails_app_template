@@ -1,3 +1,4 @@
+require "yaml"
 
 # Append this template's directory to the generator's source paths instead of
 # replacing them, so Rails' own templates (e.g. kamal-secrets.tt) remain findable.
@@ -23,6 +24,19 @@ def ask_default(question, default: "", use_defaults: false)
   return default if use_defaults
   response = ask("#{question} [#{default}]")
   response.strip.empty? ? default : response.strip
+end
+
+def configured_database_adapter
+  return unless File.exist?("config/database.yml")
+
+  config = YAML.safe_load_file("config/database.yml", aliases: true)
+  return unless config.is_a?(Hash)
+
+  test = config["test"]
+  primary = test["primary"] if test.is_a?(Hash)
+  [primary, test, config["default"]].filter_map { |entry| entry["adapter"] if entry.is_a?(Hash) }.first
+rescue Psych::Exception
+  nil
 end
 
 # ---------------------------------------------------------------------------
@@ -285,7 +299,12 @@ if rspec && File.exist?(ci_workflow)
   test_job = /^  test:\n.*?(?=^  \S|\z)/m
   unless workflow.match?(test_job)
     # Reuse Rails' test job when --skip-test omitted it, including its database service configuration.
-    database = is_using_postgres ? "postgresql" : options[:database]
+    database = {
+      "mysql2" => "mysql",
+      "trilogy" => "trilogy",
+      "postgresql" => "postgresql",
+      "sqlite3" => "sqlite3"
+    }.fetch(configured_database_adapter) { is_using_postgres ? "postgresql" : options[:database] }
     ci_context = binding
     ci_context.local_variable_set(:options, options.merge(database: database, skip_test: false, skip_system_test: true))
     template "github/ci.yml", ci_workflow, force: true, context: ci_context do |rails_workflow|

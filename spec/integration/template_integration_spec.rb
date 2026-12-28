@@ -22,6 +22,11 @@ require "yaml"
 RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ? "Set RUN_INTEGRATION=1 to run" : false) do
   let(:template_path) { File.expand_path("../../template.rb", __dir__) }
   let(:timeout_seconds) { Integer(ENV.fetch("INTEGRATION_TIMEOUT", 900)) }
+  let(:hotwire_rspec_apply_answers) do
+    %w[n n y] + # defaults, React, importmaps
+      %w[n] + # keep the existing Procfile.dev when app:template prompts
+      %w[n n n n n y n n n n] # shadcn, lograge, Sidekiq, hashdiff, Auth0, RSpec, PostgreSQL, Ruby Native, Overmind, commit
+  end
 
   def pg_available?
     system("which pg_config > /dev/null 2>&1")
@@ -417,11 +422,13 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
   describe "Hotwire minimal (RSpec without Active Record)" do
     it "runs RSpec without database preparation when the template is applied separately" do
       flags = "--css=tailwind --skip-test --skip-active-record"
-      answers = %w[n n y n n n n n n y n n n n]
-      generate_app("hotwire_without_active_record", rails_flags: flags, answers: answers, apply_template_separately: true) do |app, stdout, stderr, status|
+      generate_app("hotwire_without_active_record", rails_flags: flags, answers: hotwire_rspec_apply_answers, apply_template_separately: true) do |app, stdout, stderr, status|
         expect(status.exitstatus).to eq(0), "#{stdout[-2000..]}\n#{stderr[-2000..]}"
         expect(File.exist?(File.join(app, "config/database.yml"))).to be(false)
-        expect(File.read(File.join(app, "Gemfile"))).not_to include("mission_control-jobs")
+        gemfile = File.read(File.join(app, "Gemfile"))
+        expect(gemfile).to include('gem "rspec-rails"')
+        expect(gemfile).not_to include("mission_control-jobs")
+        expect(File).to exist(File.join(app, "spec/rails_helper.rb"))
         expect(File.read(File.join(app, "config/routes.rb"))).not_to include("MissionControl::Jobs::Engine")
 
         test_step = YAML.load_file(File.join(app, ".github/workflows/ci.yml"))
@@ -433,6 +440,29 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
           output, errors, result = Open3.capture3(env, test_step.fetch("run"), chdir: app)
           expect(result.exitstatus).to eq(0), "#{output}\n#{errors}"
           expect(output).to match(/[1-9][0-9]* examples?, 0 failures/)
+        end
+      end
+    end
+  end
+
+  describe "RSpec with MySQL-compatible adapters" do
+    { "mysql" => "mysql2", "trilogy" => "trilogy" }.each do |database, adapter|
+      it "restores the #{database} service and URL when the template is applied separately" do
+        if database == "mysql"
+          skip "requires mysql_config or mariadb_config to build mysql2" unless system("command -v mysql_config || command -v mariadb_config", out: File::NULL)
+        end
+
+        flags = "--database=#{database} --css=tailwind --skip-test"
+        generate_app("rspec_#{database}", rails_flags: flags, answers: hotwire_rspec_apply_answers, apply_template_separately: true) do |app, stdout, stderr, status|
+          expect(status.exitstatus).to eq(0), "#{stdout[-2000..]}\n#{stderr[-2000..]}"
+
+          job = YAML.load_file(File.join(app, ".github/workflows/ci.yml")).fetch("jobs").fetch("test")
+          expect(job.fetch("services").fetch("mysql")).to include("image" => "mysql")
+          test_step = job.fetch("steps").find { |step| step["name"] == "Run tests" }
+          expect(test_step).to include(
+            "env" => a_hash_including("DATABASE_URL" => "#{adapter}://127.0.0.1:3306"),
+            "run" => "bin/rails db:prepare assets:precompile && bundle exec rspec"
+          )
         end
       end
     end
