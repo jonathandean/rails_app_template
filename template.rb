@@ -84,13 +84,14 @@ if lograge
   gem "lograge"
 end
 
+has_active_record = File.exist?("config/database.yml")
 sidekiq = yes_default?("Do you want to use Sidekiq and Redis for background jobs?", default: false, use_defaults: use_defaults)
 # Mission Control Jobs does not support Sidekiq, so Sidekiq apps use Sidekiq Web instead
-use_mission_control = !sidekiq
+use_mission_control = !sidekiq && has_active_record
 if sidekiq
   # Background jobs
   gem 'sidekiq'
-else
+elsif use_mission_control
   # Solid Queue is the default
   gem 'mission_control-jobs'
 end
@@ -123,7 +124,6 @@ gem_group :development do
 end
 
 rspec = yes_default?("Do you want to use RSpec instead of minitest?", default: false, use_defaults: use_defaults)
-has_active_record = File.exist?("config/database.yml")
 
 gem_group :development, :test do
   # Ease of setting environment variables locally
@@ -213,7 +213,7 @@ require 'sidekiq/web'
     }
   end
   EOS
-else
+elsif use_mission_control
   route <<-EOS
     namespace :admin do
       mount MissionControl::Jobs::Engine, at: "/jobs"
@@ -293,7 +293,7 @@ if rspec && File.exist?(ci_workflow)
     end
   end
 
-  # Match the PostgreSQL client on ubuntu-latest when db:prepare dumps a SQL schema.
+  # Keep the service compatible with the runner's pg_dump when db:prepare dumps a SQL schema.
   gsub_file ci_workflow, test_job do |job|
     job.sub(/^        image: postgres$/, "        image: postgres:16")
   end
@@ -439,6 +439,7 @@ after_bundle do
   # Example pages
   generate "controller Home index"
 
+  jobs_label = use_mission_control ? "Jobs" : ("Sidekiq" if sidekiq)
   nav_markup = if use_react
  <<-EOS
     <!-- TailwindCSS is loaded in Inertia.js/React pages, but not here -->
@@ -446,7 +447,7 @@ after_bundle do
       <h2 style="font-weight: 600; font-size: 1.5rem">Navigation</h2>
       <ul style="margin-top: 1rem">
         <li><%= link_to('Inertia.js example', '/inertia-example', style: 'text-decoration: underline') %></li>
-        <li><%= link_to('#{use_mission_control ? "Jobs" : "Sidekiq"}', '/admin/jobs', style: 'text-decoration: underline') %></li>
+        #{"<li><%= link_to('#{jobs_label}', '/admin/jobs', style: 'text-decoration: underline') %></li>" if jobs_label}
       </ul>
     </nav>
 EOS
@@ -456,7 +457,7 @@ EOS
       <h2 class="font-semibold text-xl">Navigation</h2>
       <ul class="mt-4">
         <li><%= link_to("Lookbook (ViewComponent Previews)", "/lookbook") %></li>
-        <li><%= link_to('#{use_mission_control ? "Jobs" : "Sidekiq"}', '/admin/jobs') %></li>
+        #{"<li><%= link_to('#{jobs_label}', '/admin/jobs') %></li>" if jobs_label}
       </ul>
     </nav>
 EOS
@@ -734,7 +735,7 @@ EOS
   puts ""
   if sidekiq
     puts "WARNING: Sidekiq Web at /admin/jobs is only reachable in development. Add authorization checks to `config/routes.rb` before opening it in production."
-  else
+  elsif use_mission_control
     puts "WARNING: add authorization checks to `config/routes.rb` for the Mission Control Jobs UI at /admin/jobs or remove it from the production environment."
   end
   puts ""

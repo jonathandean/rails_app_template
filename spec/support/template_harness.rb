@@ -65,6 +65,9 @@ class TemplateHarness
   # e.g. apply("template.rb", seed_files: { "Gemfile" => "gem 'bundler-audit'" }).
   def apply(template_path, seed_files: {})
     content = File.read(template_path)
+    if File.basename(template_path) == "template.rb" && !options[:skip_active_record]
+      seed_files = { "config/database.yml" => "" }.merge(seed_files)
+    end
     require "tmpdir"
     require "fileutils"
     Dir.mktmpdir("template_harness_") do |dir|

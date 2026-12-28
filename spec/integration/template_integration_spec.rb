@@ -363,13 +363,16 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
       generate_app("hotwire_without_active_record", rails_flags: flags, answers: answers, apply_template_separately: true) do |app, stdout, stderr, status|
         expect(status.exitstatus).to eq(0), "#{stdout[-2000..]}\n#{stderr[-2000..]}"
         expect(File.exist?(File.join(app, "config/database.yml"))).to be(false)
+        expect(File.read(File.join(app, "Gemfile"))).not_to include("mission_control-jobs")
+        expect(File.read(File.join(app, "config/routes.rb"))).not_to include("MissionControl::Jobs::Engine")
 
         test_step = YAML.load_file(File.join(app, ".github/workflows/ci.yml"))
           .fetch("jobs").fetch("test").fetch("steps").find { |step| step["name"] == "Run tests" }
         expect(test_step.fetch("run")).to eq("bin/rails assets:precompile && bundle exec rspec")
 
         Bundler.with_unbundled_env do
-          output, errors, result = Open3.capture3(test_step.fetch("env"), test_step.fetch("run"), chdir: app)
+          env = test_step.fetch("env").merge("CI" => "true")
+          output, errors, result = Open3.capture3(env, test_step.fetch("run"), chdir: app)
           expect(result.exitstatus).to eq(0), "#{output}\n#{errors}"
           expect(output).to match(/[1-9][0-9]* examples?, 0 failures/)
         end
