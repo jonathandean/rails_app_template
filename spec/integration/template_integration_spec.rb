@@ -82,6 +82,13 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
     [status.success?, stdout, stderr]
   end
 
+  def expect_rubocop_passes(app_path)
+    Bundler.with_unbundled_env do
+      output, status = Open3.capture2e("bin/rubocop", "-f", "github", chdir: app_path)
+      expect(status.success?).to be(true), output
+    end
+  end
+
   def run_in_env(app_path, env, ruby)
     stdout = stderr = nil
     Bundler.with_unbundled_env do
@@ -246,6 +253,22 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
     include_examples "renders component previews", previews_dir: "spec", script_tag: /<script type="importmap"/
   end
 
+  describe "generated RuboCop checks" do
+    {
+      "Hotwire minimal" => [%w[n n y n n n n n n n n n n], ""],
+      "Hotwire minimal with Auth0, guests and RSpec" => [
+        %w[n n y n n n n y y n n n] + ["", "", "", "y", "n"], "--skip-test"
+      ]
+    }.each do |variant, (answers, extra_flags)|
+      it "passes for #{variant}" do
+        generate_app("lint_app", rails_flags: "--css=tailwind --skip-system-test #{extra_flags}", answers: answers) do |app, stdout, stderr, status|
+          expect(status.exitstatus).to eq(0), "#{stdout}\n#{stderr}"
+          expect_rubocop_passes(app)
+        end
+      end
+    end
+  end
+
   # ---------------------------------------------------------------------------
   # Hotwire with esbuild: previews load the bundled entry point, not an importmap
   # ---------------------------------------------------------------------------
@@ -307,6 +330,26 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
 
         statuses = %w[development production].to_h { |env| [env, sidekiq_web_status(app, env)] }
         expect(statuses).to eq("development" => "200", "production" => "404")
+      end
+    end
+  end
+
+  describe "PostgreSQL + Sidekiq production boot" do
+    before { skip "requires pg_config (libpq) to build the pg gem" unless pg_available? }
+
+    # use_defaults? n | react? n | importmaps? y | shadcn? n | lograge? n |
+    # sidekiq? y | hashdiff? n | auth0? n | rspec? n |
+    # postgres? y | ruby_native? n | overmind? n | commit? n
+    let(:answers) { %w[n n y n n y n n n y n n n] }
+
+    it "boots in production with Solid gems retained without starting Solid Queue in Puma" do
+      generate_app("pg_sidekiq", rails_flags: "--database=postgresql --css=tailwind --skip-system-test", answers: answers) do |app, _stdout, stderr, status|
+        expect(status.exitstatus).to eq(0), stderr[-2000..]
+
+        expect(File.read(File.join(app, "Gemfile"))).to include('gem "solid_queue"', 'gem "solid_cache"', 'gem "solid_cable"')
+        expect(queue_adapter(app, "production")).to eq("sidekiq")
+        expect(File.read(File.join(app, "config/puma.rb"))).not_to include("plugin :solid_queue")
+        expect(File.read(File.join(app, "config/deploy.yml"))).not_to include("SOLID_QUEUE_IN_PUMA")
       end
     end
   end

@@ -27,10 +27,10 @@ RSpec.describe "template.rb" do
     }
   end
 
-  def run_template(overrides = {})
+  def run_template(overrides = {}, seed_files = {})
     answers = base_answers.merge(overrides)
     harness = TemplateHarness.new(answers)
-    harness.apply(template_path)
+    harness.apply(template_path, seed_files: seed_files)
     harness
   end
 
@@ -744,10 +744,106 @@ RSpec.describe "template.rb" do
     context "when enabled with Sidekiq" do
       subject(:h) { run_template(postgres: true, sidekiq: true) }
 
+      def apply_substitutions(path, content)
+        h.gsubbed_files.each do |action|
+          target, pattern, replacement = action.args
+          content = content.gsub(pattern, replacement) if target == path
+        end
+        content
+      end
+
       it "uses the database-pg-sidekiq.yml.erb template for database.yml" do
         tmpl = h.templated_files.find { |f| f[:dest] == "config/database.yml" }
         expect(tmpl).not_to be_nil
         expect(tmpl[:src]).to include("database-pg-sidekiq.yml.erb")
+      end
+
+      it "keeps Sidekiq as the production adapter without a Solid Queue connection" do
+        production_rb = <<~RUBY
+          Rails.application.configure do
+            config.active_job.queue_adapter = :solid_queue
+            config.solid_queue.connects_to = { database: { writing: :queue } }
+          end
+        RUBY
+
+        expect(apply_substitutions("config/environments/production.rb", production_rb)).to eq(<<~RUBY)
+          Rails.application.configure do
+            config.active_job.queue_adapter = :sidekiq
+          end
+        RUBY
+      end
+
+      it "removes a multiline Solid Queue connection without changing following config" do
+        production_rb = <<~RUBY
+          Rails.application.configure do
+            config.solid_queue.connects_to = {
+              database: {
+                writing: :queue
+              }
+            }
+            config.cache_store = :solid_cache_store
+          end
+        RUBY
+
+        expect(apply_substitutions("config/environments/production.rb", production_rb)).to eq(<<~RUBY)
+          Rails.application.configure do
+            config.cache_store = :solid_cache_store
+          end
+        RUBY
+      end
+
+      it "does not edit Puma configuration when it is absent" do
+        expect(h.gsubbed_files.map { |action| action.args.first }).not_to include("config/puma.rb")
+      end
+
+      it "does not edit Kamal configuration when it is absent" do
+        expect(h.gsubbed_files.map { |action| action.args.first }).not_to include("config/deploy.yml")
+      end
+
+      context "with Kamal configuration" do
+        subject(:h) { run_template({ postgres: true, sidekiq: true }, { "config/deploy.yml" => deploy_yml }) }
+
+        let(:deploy_yml) do
+          <<~YAML
+            env:
+              secret:
+                - RAILS_MASTER_KEY
+              clear:
+                SOLID_QUEUE_IN_PUMA: true
+                # WEB_CONCURRENCY: 2
+
+            aliases:
+              logs: app logs -f
+          YAML
+        end
+
+        it "removes the deploy flag without leaving a null clear mapping" do
+          deploy = YAML.safe_load(apply_substitutions("config/deploy.yml", deploy_yml))
+
+          expect(deploy.fetch("env")).to eq("secret" => ["RAILS_MASTER_KEY"])
+        end
+
+        it "preserves other environment variables" do
+          configured = deploy_yml.sub("# WEB_CONCURRENCY", "WEB_CONCURRENCY")
+          deploy = YAML.safe_load(apply_substitutions("config/deploy.yml", configured))
+
+          expect(deploy.dig("env", "clear")).to eq("WEB_CONCURRENCY" => 2)
+        end
+
+        it "preserves variables after a whitespace-only line" do
+          configured = deploy_yml.sub("    # WEB_CONCURRENCY", "    \n    WEB_CONCURRENCY")
+          deploy = YAML.safe_load(apply_substitutions("config/deploy.yml", configured))
+
+          expect(deploy.dig("env", "clear")).to eq("WEB_CONCURRENCY" => 2)
+        end
+
+        it "comments out an empty clear mapping with an inline comment" do
+          configured = deploy_yml.sub("clear:", "clear: # Public environment")
+          rewritten = apply_substitutions("config/deploy.yml", configured)
+
+          expect(YAML.safe_load(rewritten).fetch("env")).to eq("secret" => ["RAILS_MASTER_KEY"])
+          expect(rewritten).to include("  # clear: # Public environment")
+        end
       end
     end
 

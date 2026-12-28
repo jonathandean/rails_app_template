@@ -1,5 +1,4 @@
 class ApplicationService
-
   private
 
   # Set up a tagged logger for each subclass of ApplicationService.
@@ -8,5 +7,4 @@ class ApplicationService
   def logger
     @logger ||= Rails.logger.tagged(self.class.name)
   end
-
 end
