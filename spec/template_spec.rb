@@ -1,4 +1,5 @@
 require "erb"
+require "open3"
 require "openssl"
 require "shellwords"
 require "tmpdir"
@@ -99,6 +100,70 @@ RSpec.describe "template.rb" do
 
     it "initializes git" do
       expect(h.git_commands.any? { |a| a.args.include?(:init) }).to be true
+    end
+  end
+
+  describe "generated bin/dev" do
+    def run_dev(harness, manager, *args, port: nil, exit_status: nil)
+      script = harness.actions_of(:create_file).find { |action| action.args.first == "bin/dev" }.args.last
+      Dir.mktmpdir do |dir|
+        Dir.mkdir(File.join(dir, "bin"))
+        File.write(File.join(dir, "bin/dev"), script)
+        manager_path = File.join(dir, "bin", manager)
+        File.write(manager_path, <<~SH)
+          #!/usr/bin/env sh
+          printf '%s\n' "$PORT" "$@"
+          exit "${MANAGER_EXIT_STATUS:-0}"
+        SH
+        File.chmod(0o755, manager_path)
+
+        Open3.capture3(
+          { "PATH" => "#{dir}/bin:#{ENV.fetch("PATH")}", "PORT" => port, "MANAGER_EXIT_STATUS" => exit_status },
+          "sh", "bin/dev", *args, chdir: dir
+        )
+      end
+    end
+
+    shared_examples "a process manager wrapper" do |manager, *prefix|
+      it "defaults to port 3000 without adding arguments" do
+        stdout, _, status = run_dev(h, manager)
+        expect(status).to be_success
+        expect(stdout.lines(chomp: true)).to eq(["3000", *prefix, "start", "-f", "Procfile.dev"])
+      end
+
+      it "preserves PORT and forwards arguments without splitting or dropping them" do
+        args = ["-p", "3903", "two words", ""]
+        stdout, _, status = run_dev(h, manager, *args, port: "4200")
+        expect(status).to be_success
+        expect(stdout.lines(chomp: true)).to eq(["4200", *prefix, "start", "-f", "Procfile.dev", *args])
+      end
+
+      it "returns the process manager's exit status" do
+        _, _, status = run_dev(h, manager, exit_status: "23")
+        expect(status.exitstatus).to eq(23)
+      end
+    end
+
+    context "with Overmind" do
+      subject(:h) { run_template(overmind: true) }
+
+      include_examples "a process manager wrapper", "overmind"
+    end
+
+    context "with Foreman" do
+      subject(:h) { run_template(overmind: false) }
+
+      include_examples "a process manager wrapper", "bundle", "exec", "foreman"
+    end
+  end
+
+  describe "generated Procfile.dev" do
+    { false => "css: bin/rails tailwindcss:watch", true => "vite: bin/vite dev" }.each do |react, watcher|
+      it "puts web before #{watcher.split(':').first} so it receives the base port" do
+        h = run_template(react: react)
+        procfile = h.actions_of(:create_file).find { |action| action.args.first == "Procfile.dev" }.args.last
+        expect(procfile.lines(chomp: true)).to eq(["web: bin/rails server", watcher])
+      end
     end
   end
 
