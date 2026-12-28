@@ -292,6 +292,11 @@ if rspec && File.exist?(ci_workflow)
     end
   end
 
+  # Match the PostgreSQL client on ubuntu-latest when db:prepare dumps a SQL schema.
+  gsub_file ci_workflow, test_job do |job|
+    job.sub(/^        image: postgres$/, "        image: postgres:16")
+  end
+
   gsub_file ci_workflow, /^        run: bin\/rails (db:test:prepare )?test(?: test:system)?$/ do |command|
     prepare_database = command.include?("db:test:prepare") && !options[:skip_active_record]
     "        run: #{"bin/rails db:prepare && " if prepare_database}bundle exec rspec"

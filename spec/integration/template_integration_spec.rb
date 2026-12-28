@@ -164,7 +164,7 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
     end
   end
 
-  shared_examples "a generated app" do |gemfile_includes:, gemfile_excludes:, files_present:, react: false|
+  shared_examples "a generated app" do |gemfile_includes:, gemfile_excludes:, files_present:, react: false, postgres: false|
     it "generates, boots, loads routes, and passes zeitwerk:check" do
       generate_app(app_name, rails_flags: rails_flags, answers: answers) do |app, stdout, stderr, status|
         aggregate_failures do
@@ -179,7 +179,11 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
 
           setup = File.read(File.join(app, "bin/setup"))
           workflow = YAML.load_file(File.join(app, ".github/workflows/ci.yml"))
-          test_steps = workflow.fetch("jobs").fetch("test").fetch("steps")
+          test_job = workflow.fetch("jobs").fetch("test")
+          if postgres
+            expect(test_job.fetch("services").fetch("postgres")).to include("image" => "postgres:16")
+          end
+          test_steps = test_job.fetch("steps")
           test_step = test_steps.find { |step| step["name"] == "Run tests" }
           test_command = if gemfile_includes.include?("rspec-rails")
             "bin/rails db:prepare && bundle exec rspec"
@@ -338,6 +342,7 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
     let(:rails_flags) { "--database=postgresql --css=tailwind --skip-system-test" }
 
     include_examples "a generated app",
+      postgres: true,
       gemfile_includes: %w[view_component sidekiq omniauth-auth0 lograge hashdiff rspec-rails],
       gemfile_excludes: %w[inertia_rails vite_rails mission_control-jobs],
       files_present: ["config/initializers/sidekiq.rb", "app/models/user.rb", "bin/ci"]
@@ -358,6 +363,7 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
 
     include_examples "a generated app",
       react: true,
+      postgres: true,
       gemfile_includes: %w[inertia_rails vite_rails rspec-rails mission_control-jobs],
       gemfile_excludes: %w[view_component sidekiq omniauth-auth0],
       files_present: ["bin/cli", "bin/ci", "vite.config.ts"]
