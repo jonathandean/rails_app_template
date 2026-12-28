@@ -330,6 +330,20 @@ after_bundle do
   # overrides the adapter set in application.rb
   if sidekiq
     gsub_file "config/environments/production.rb", "config.active_job.queue_adapter = :solid_queue", "config.active_job.queue_adapter = :sidekiq"
+
+    if is_using_postgres
+      # The Sidekiq PostgreSQL configuration has no queue database.
+      gsub_file "config/environments/production.rb",
+        /^([ \t]*)config\.solid_queue\.connects_to[ \t]*=[ \t]*(?:\{[ \t]*(?:#[^\n]*)?\n(?m:.*?)^\1\}[ \t]*(?:#[^\n]*)?|[^\n]*)\n/, ""
+      if File.exist?("config/puma.rb")
+        gsub_file "config/puma.rb", /^(?:# Run the Solid Queue supervisor.*\n)?plugin :solid_queue.*\n\n?/, ""
+      end
+      if File.exist?("config/deploy.yml")
+        gsub_file "config/deploy.yml", /^(?:    # Run the Solid Queue Supervisor.*\n    # When you start using multiple servers.*\n)?    SOLID_QUEUE_IN_PUMA:.*\n\n?/, ""
+        # Kamal requires a mapping for env.clear if the key is present.
+        gsub_file "config/deploy.yml", /^  (clear:[ \t]*(?:#.*)?\n)(?=(?:[ \t]*(?:#.*)?\n)*+(?! {3,}\S))/, "  # \\1"
+      end
+    end
   end
 
   # This needs to be first or all other run/generate commands will fail with "No such file or directory [...]config/vite.json"

@@ -137,7 +137,7 @@ Using [homebrew](https://brew.sh/)
   brew services start redis
 ```
 
-> Be sure to add the flag `--skip-solid` to the `rails new` command if using this option.
+> Add `--skip-solid` to the `rails new` command to skip all Solid gems. With PostgreSQL and Sidekiq, you can omit this flag to keep Solid Cache and Solid Cable.
 
 ### 4. Install Rails and create the app
 
