@@ -1,3 +1,4 @@
+require "yaml"
 
 # Append this template's directory to the generator's source paths instead of
 # replacing them, so Rails' own templates (e.g. kamal-secrets.tt) remain findable.
@@ -23,6 +24,19 @@ def ask_default(question, default: "", use_defaults: false)
   return default if use_defaults
   response = ask("#{question} [#{default}]")
   response.strip.empty? ? default : response.strip
+end
+
+def configured_database_adapter
+  return unless File.exist?("config/database.yml")
+
+  config = YAML.safe_load_file("config/database.yml", aliases: true)
+  return unless config.is_a?(Hash)
+
+  test = config["test"]
+  primary = test["primary"] if test.is_a?(Hash)
+  [primary, test, config["default"]].filter_map { |entry| entry["adapter"] if entry.is_a?(Hash) }.first
+rescue Psych::Exception
+  nil
 end
 
 # ---------------------------------------------------------------------------
@@ -84,13 +98,14 @@ if lograge
   gem "lograge"
 end
 
+has_active_record = File.exist?("config/database.yml")
 sidekiq = yes_default?("Do you want to use Sidekiq and Redis for background jobs?", default: false, use_defaults: use_defaults)
 # Mission Control Jobs does not support Sidekiq, so Sidekiq apps use Sidekiq Web instead
-use_mission_control = !sidekiq
+use_mission_control = !sidekiq && has_active_record
 if sidekiq
   # Background jobs
   gem 'sidekiq'
-else
+elsif use_mission_control
   # Solid Queue is the default
   gem 'mission_control-jobs'
 end
@@ -212,7 +227,7 @@ require 'sidekiq/web'
     }
   end
   EOS
-else
+elsif use_mission_control
   route <<-EOS
     namespace :admin do
       mount MissionControl::Jobs::Engine, at: "/jobs"
@@ -278,6 +293,63 @@ else
   end
 end
 
+ci_workflow = ".github/workflows/ci.yml"
+if rspec && File.exist?(ci_workflow)
+  workflow = File.read(ci_workflow)
+  test_job = /^  test:\n.*?(?=^  \S|\z)/m
+  unless workflow.match?(test_job)
+    # Reuse Rails' test job when --skip-test omitted it, including its database service configuration.
+    database = {
+      "mysql2" => "mysql",
+      "trilogy" => "trilogy",
+      "postgresql" => "postgresql",
+      "sqlite3" => "sqlite3"
+    }.fetch(configured_database_adapter) { is_using_postgres ? "postgresql" : options[:database] }
+    ci_options = options.merge(database: database, skip_test: false, skip_system_test: true, skip_active_record: !has_active_record)
+    ci_generator = self.class.new([destination_root], ci_options, destination_root: destination_root)
+    template "github/ci.yml", ci_workflow, force: true, context: ci_generator.instance_eval { binding } do |rails_workflow|
+      "#{workflow.rstrip}\n\n#{rails_workflow[test_job]}"
+    end
+  end
+
+  if has_active_record
+    gsub_file ci_workflow, test_job do |job|
+      next job unless job.match?(/^      postgres:\n        image: postgres$/)
+
+      client_step = <<~'YAML'
+        - name: Install matching PostgreSQL client
+          shell: bash
+          env:
+            POSTGRES_SERVICE_ID: ${{ job.services.postgres.id }}
+          run: |
+            pg_major="$(docker exec "$POSTGRES_SERVICE_ID" printenv PG_MAJOR)"
+            client="postgresql-client-$pg_major"
+            sudo apt-get update
+            if ! apt-cache show "$client" > /dev/null 2>&1; then
+              . /etc/os-release
+              sudo install -d /etc/apt/keyrings
+              sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /etc/apt/keyrings/postgresql.asc
+              echo "deb [signed-by=/etc/apt/keyrings/postgresql.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" |
+                sudo tee /etc/apt/sources.list.d/postgresql-client.list > /dev/null
+              sudo apt-get update
+            fi
+            sudo apt-get install --no-install-recommends -y "$client"
+            echo "/usr/lib/postgresql/$pg_major/bin" >> "$GITHUB_PATH"
+      YAML
+      job.sub(/^      - name: Run tests$/) { |step| client_step.gsub(/^(?=.)/, "      ") + "\n" + step }
+    end
+  end
+
+  prepare_assets = !use_react && File.read("Gemfile").match?(/^\s*gem ["'](?:propshaft|sprockets-rails)["']/)
+  gsub_file ci_workflow, /^        run: bin\/rails (?:db:test:prepare )?test(?: test:system)?$/ do
+    tasks = []
+    tasks << "db:prepare" if has_active_record
+    tasks << "assets:precompile" if prepare_assets
+    prepare = "bin/rails #{tasks.join(' ')} && " unless tasks.empty?
+    "        run: #{prepare}bundle exec rspec"
+  end
+end
+
 if use_react
   node_version = File.read(".node-version").strip if File.exist?(".node-version")
   node_version = "24" if node_version.to_s.empty?
@@ -285,7 +357,6 @@ if use_react
   insert_into_file "bin/setup", "  system! \"npm\", \"ci\"\n",
     after: "  system(\"bundle check\") || system!(\"bundle install\")\n"
 
-  ci_workflow = ".github/workflows/ci.yml"
   test_step = /^      - name: Run (?:tests|System Tests)$/
   if File.exist?(ci_workflow) && File.read(ci_workflow).match?(test_step)
     insert_into_file ci_workflow, <<~YAML.gsub(/^(?=.)/, "      ") + "\n", before: test_step
@@ -405,6 +476,12 @@ after_bundle do
     # Setup rspec
     generate "rspec:install"
     insert_into_file "spec/rails_helper.rb", "\n  config.include FactoryBot::Syntax::Methods", after: "RSpec.configure do |config|"
+    unless has_active_record
+      gsub_file "spec/rails_helper.rb",
+        /^  ActiveRecord::Migration\.maintain_test_schema!$/,
+        "  ActiveRecord::Migration.maintain_test_schema! if defined?(ActiveRecord::Migration)"
+      gsub_file "spec/rails_helper.rb", /^  # config.use_active_record = false$/, "  config.use_active_record = false"
+    end
   end
 
   if is_using_postgres
@@ -419,6 +496,7 @@ after_bundle do
   generate "controller Home index"
   gsub_file "spec/requests/home_spec.rb", /\n\nend\n\z/, "\nend\n" if rspec && File.exist?("spec/requests/home_spec.rb")
 
+  jobs_label = use_mission_control ? "Jobs" : ("Sidekiq" if sidekiq)
   nav_markup = if use_react
  <<-EOS
     <!-- TailwindCSS is loaded in Inertia.js/React pages, but not here -->
@@ -426,7 +504,7 @@ after_bundle do
       <h2 style="font-weight: 600; font-size: 1.5rem">Navigation</h2>
       <ul style="margin-top: 1rem">
         <li><%= link_to('Inertia.js example', '/inertia-example', style: 'text-decoration: underline') %></li>
-        <li><%= link_to('#{use_mission_control ? "Jobs" : "Sidekiq"}', '/admin/jobs', style: 'text-decoration: underline') %></li>
+        #{"<li><%= link_to('#{jobs_label}', '/admin/jobs', style: 'text-decoration: underline') %></li>" if jobs_label}
       </ul>
     </nav>
 EOS
@@ -436,7 +514,7 @@ EOS
       <h2 class="font-semibold text-xl">Navigation</h2>
       <ul class="mt-4">
         <li><%= link_to("Lookbook (ViewComponent Previews)", "/lookbook") %></li>
-        <li><%= link_to('#{use_mission_control ? "Jobs" : "Sidekiq"}', '/admin/jobs') %></li>
+        #{"<li><%= link_to('#{jobs_label}', '/admin/jobs') %></li>" if jobs_label}
       </ul>
     </nav>
 EOS
@@ -710,7 +788,7 @@ EOS
   puts ""
   if sidekiq
     puts "WARNING: Sidekiq Web at /admin/jobs is only reachable in development. Add authorization checks to `config/routes.rb` before opening it in production."
-  else
+  elsif use_mission_control
     puts "WARNING: add authorization checks to `config/routes.rb` for the Mission Control Jobs UI at /admin/jobs or remove it from the production environment."
   end
   puts ""
