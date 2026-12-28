@@ -123,6 +123,7 @@ gem_group :development do
 end
 
 rspec = yes_default?("Do you want to use RSpec instead of minitest?", default: false, use_defaults: use_defaults)
+has_active_record = File.exist?("config/database.yml")
 
 gem_group :development, :test do
   # Ease of setting environment variables locally
@@ -298,10 +299,9 @@ if rspec && File.exist?(ci_workflow)
   end
 
   prepare_assets = !use_react && File.read("Gemfile").match?(/^\s*gem ["'](?:propshaft|sprockets-rails)["']/)
-  gsub_file ci_workflow, /^        run: bin\/rails (db:test:prepare )?test(?: test:system)?$/ do |command|
-    prepare_database = command.include?("db:test:prepare") && !options[:skip_active_record]
+  gsub_file ci_workflow, /^        run: bin\/rails (?:db:test:prepare )?test(?: test:system)?$/ do
     tasks = []
-    tasks << "db:prepare" if prepare_database
+    tasks << "db:prepare" if has_active_record
     tasks << "assets:precompile" if prepare_assets
     prepare = "bin/rails #{tasks.join(' ')} && " unless tasks.empty?
     "        run: #{prepare}bundle exec rspec"
@@ -420,6 +420,12 @@ after_bundle do
     # Setup rspec
     generate "rspec:install"
     insert_into_file "spec/rails_helper.rb", "\n    config.include FactoryBot::Syntax::Methods", after: "RSpec.configure do |config|"
+    unless has_active_record
+      gsub_file "spec/rails_helper.rb",
+        /^  ActiveRecord::Migration\.maintain_test_schema!$/,
+        "  ActiveRecord::Migration.maintain_test_schema! if defined?(ActiveRecord::Migration)"
+      gsub_file "spec/rails_helper.rb", /^  # config.use_active_record = false$/, "  config.use_active_record = false"
+    end
   end
 
   if is_using_postgres

@@ -29,10 +29,11 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
 
   # Runs `rails new <name> ... -m template.rb` with the given piped answers,
   # then yields (app_path, stdout, stderr, status). Cleans up afterwards.
-  def generate_app(name, rails_flags:, answers:)
+  def generate_app(name, rails_flags:, answers:, apply_template_separately: false)
     dir = Dir.mktmpdir("rails_template_test_")
     input = answers.join("\n") + "\n"
-    cmd = "rails new #{name} #{rails_flags} --force -m #{template_path}"
+    cmd = "rails new #{name} #{rails_flags} --force"
+    cmd += " -m #{template_path}" unless apply_template_separately
 
     # Run outside this suite's bundler context so the generated app uses its own
     # Gemfile (otherwise BUNDLE_GEMFILE points at this repo's rspec-only Gemfile).
@@ -40,6 +41,12 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
     Bundler.with_unbundled_env do
       Timeout.timeout(timeout_seconds) do
         stdout, stderr, status = Open3.capture3(cmd, stdin_data: input, chdir: dir)
+        if status.success? && apply_template_separately
+          stdout, stderr, status = Open3.capture3(
+            "bin/rails", "app:template", "LOCATION=#{template_path}",
+            stdin_data: input, chdir: File.join(dir, name)
+          )
+        end
       end
     end
 
@@ -340,6 +347,27 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
         ])
 
         test_step = steps.last
+        Bundler.with_unbundled_env do
+          output, errors, result = Open3.capture3(test_step.fetch("env"), test_step.fetch("run"), chdir: app)
+          expect(result.exitstatus).to eq(0), "#{output}\n#{errors}"
+          expect(output).to match(/[1-9][0-9]* examples?, 0 failures/)
+        end
+      end
+    end
+  end
+
+  describe "Hotwire minimal (RSpec without Active Record)" do
+    it "runs RSpec without database preparation when the template is applied separately" do
+      flags = "--css=tailwind --skip-test --skip-active-record"
+      answers = %w[n n y n n n n n n y n n n n]
+      generate_app("hotwire_without_active_record", rails_flags: flags, answers: answers, apply_template_separately: true) do |app, stdout, stderr, status|
+        expect(status.exitstatus).to eq(0), "#{stdout[-2000..]}\n#{stderr[-2000..]}"
+        expect(File.exist?(File.join(app, "config/database.yml"))).to be(false)
+
+        test_step = YAML.load_file(File.join(app, ".github/workflows/ci.yml"))
+          .fetch("jobs").fetch("test").fetch("steps").find { |step| step["name"] == "Run tests" }
+        expect(test_step.fetch("run")).to eq("bin/rails assets:precompile && bundle exec rspec")
+
         Bundler.with_unbundled_env do
           output, errors, result = Open3.capture3(test_step.fetch("env"), test_step.fetch("run"), chdir: app)
           expect(result.exitstatus).to eq(0), "#{output}\n#{errors}"
