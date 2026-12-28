@@ -458,7 +458,11 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
 
           job = YAML.load_file(File.join(app, ".github/workflows/ci.yml")).fetch("jobs").fetch("test")
           expect(job.fetch("services").fetch("mysql")).to include("image" => "mysql")
-          test_step = job.fetch("steps").find { |step| step["name"] == "Run tests" }
+          steps = job.fetch("steps")
+          if database == "mysql"
+            expect(steps).to include(a_hash_including("name" => "Install packages", "run" => a_string_including("default-libmysqlclient-dev")))
+          end
+          test_step = steps.find { |step| step["name"] == "Run tests" }
           expect(test_step).to include(
             "env" => a_hash_including("DATABASE_URL" => "#{adapter}://127.0.0.1:3306"),
             "run" => "bin/rails db:prepare assets:precompile && bundle exec rspec"

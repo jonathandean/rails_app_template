@@ -305,9 +305,9 @@ if rspec && File.exist?(ci_workflow)
       "postgresql" => "postgresql",
       "sqlite3" => "sqlite3"
     }.fetch(configured_database_adapter) { is_using_postgres ? "postgresql" : options[:database] }
-    ci_context = binding
-    ci_context.local_variable_set(:options, options.merge(database: database, skip_test: false, skip_system_test: true))
-    template "github/ci.yml", ci_workflow, force: true, context: ci_context do |rails_workflow|
+    ci_options = options.merge(database: database, skip_test: false, skip_system_test: true, skip_active_record: !has_active_record)
+    ci_generator = self.class.new([destination_root], ci_options, destination_root: destination_root)
+    template "github/ci.yml", ci_workflow, force: true, context: ci_generator.instance_eval { binding } do |rails_workflow|
       "#{workflow.rstrip}\n\n#{rails_workflow[test_job]}"
     end
   end
