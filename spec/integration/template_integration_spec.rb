@@ -180,6 +180,13 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
           setup = File.read(File.join(app, "bin/setup"))
           workflow = YAML.load_file(File.join(app, ".github/workflows/ci.yml"))
           test_steps = workflow.fetch("jobs").fetch("test").fetch("steps")
+          test_step = test_steps.find { |step| step["name"] == "Run tests" }
+          test_command = if gemfile_includes.include?("rspec-rails")
+            "bin/rails db:prepare && bundle exec rspec"
+          else
+            "bin/rails db:test:prepare test"
+          end
+          expect(test_step).to include("run" => test_command, "env" => a_hash_including("RAILS_ENV" => "test"))
           dockerfile = File.read(File.join(app, "Dockerfile"))
           if react
             expect(setup).to match(/system! "npm", "ci".*bin\/rails db:prepare/m)
@@ -287,6 +294,33 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
       gemfile_includes: %w[inertia_rails vite_rails dotenv-rails mission_control-jobs],
       gemfile_excludes: %w[view_component lookbook sidekiq omniauth-auth0],
       files_present: ["bin/cli", "bin/ci", "vite.config.ts"]
+  end
+
+  describe "React minimal (RSpec with --skip-test, sqlite)" do
+    it "restores the test job, installs npm dependencies, and runs RSpec examples" do
+      answers = %w[n y n n n n y n n n n]
+      flags = "--css=tailwind --skip-test --skip-hotwire --skip-jbuilder"
+      generate_app("react_rspec_skip_test", rails_flags: flags, answers: answers) do |app, stdout, stderr, status|
+        expect(status.exitstatus).to eq(0), "#{stdout[-2000..]}\n#{stderr[-2000..]}"
+
+        jobs = YAML.load_file(File.join(app, ".github/workflows/ci.yml")).fetch("jobs")
+        expect(jobs.keys).to include("scan_ruby", "lint", "test")
+        expect(jobs.keys).not_to include("system-test")
+        steps = jobs.fetch("test").fetch("steps")
+        expect(steps.last(3)).to match([
+          a_hash_including("uses" => "actions/setup-node@v4"),
+          a_hash_including("run" => "npm ci"),
+          a_hash_including("name" => "Run tests", "run" => "bin/rails db:prepare && bundle exec rspec")
+        ])
+
+        test_step = steps.last
+        Bundler.with_unbundled_env do
+          output, errors, result = Open3.capture3(test_step.fetch("env"), test_step.fetch("run"), chdir: app)
+          expect(result.exitstatus).to eq(0), "#{output}\n#{errors}"
+          expect(output).to match(/[1-9][0-9]* examples?, 0 failures/)
+        end
+      end
+    end
   end
 
   # ---------------------------------------------------------------------------

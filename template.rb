@@ -278,6 +278,26 @@ else
   end
 end
 
+ci_workflow = ".github/workflows/ci.yml"
+if rspec && File.exist?(ci_workflow)
+  workflow = File.read(ci_workflow)
+  test_job = /^  test:\n.*?(?=^  \S|\z)/m
+  unless workflow.match?(test_job)
+    # Reuse Rails' test job when --skip-test omitted it, including its database service configuration.
+    database = is_using_postgres ? "postgresql" : options[:database]
+    ci_context = binding
+    ci_context.local_variable_set(:options, options.merge(database: database, skip_test: false, skip_system_test: true))
+    template "github/ci.yml", ci_workflow, force: true, context: ci_context do |rails_workflow|
+      "#{workflow.rstrip}\n\n#{rails_workflow[test_job]}"
+    end
+  end
+
+  gsub_file ci_workflow, /^        run: bin\/rails (db:test:prepare )?test(?: test:system)?$/ do |command|
+    prepare_database = command.include?("db:test:prepare") && !options[:skip_active_record]
+    "        run: #{"bin/rails db:prepare && " if prepare_database}bundle exec rspec"
+  end
+end
+
 if use_react
   node_version = File.read(".node-version").strip if File.exist?(".node-version")
   node_version = "24" if node_version.to_s.empty?
@@ -285,7 +305,6 @@ if use_react
   insert_into_file "bin/setup", "  system! \"npm\", \"ci\"\n",
     after: "  system(\"bundle check\") || system!(\"bundle install\")\n"
 
-  ci_workflow = ".github/workflows/ci.yml"
   test_step = /^      - name: Run (?:tests|System Tests)$/
   if File.exist?(ci_workflow) && File.read(ci_workflow).match?(test_step)
     insert_into_file ci_workflow, <<~YAML.gsub(/^(?=.)/, "      ") + "\n", before: test_step
