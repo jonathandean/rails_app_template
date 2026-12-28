@@ -1463,6 +1463,30 @@ RSpec.describe "template.rb" do
         end
         expect(nav_insert).not_to be_nil
       end
+
+      let(:nav_erb) do
+        h.inserted_files.find do |a|
+          a.args.first == "app/views/home/index.html.erb" && a.args[1].include?("<nav")
+        end.args[1]
+      end
+
+      def render_nav(development:)
+        stub_const("Rails", double(env: double(development?: development)))
+        view = Object.new
+        view.define_singleton_method(:link_to) { |label, path| %(<a href="#{path}">#{label}</a>) }
+        ERB.new(nav_erb).result(view.instance_eval { binding })
+      end
+
+      it "renders the Lookbook link in development" do
+        expect(render_nav(development: true)).to include('href="/lookbook"')
+      end
+
+      it "omits the Lookbook link outside development without hiding the Jobs link" do
+        nav = render_nav(development: false)
+
+        expect(nav).not_to include('href="/lookbook"')
+        expect(nav).to include('href="/admin/jobs"')
+      end
     end
 
     context "with Solid Queue (React)" do

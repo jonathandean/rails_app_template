@@ -435,7 +435,9 @@ EOS
     <nav class="p-8">
       <h2 class="font-semibold text-xl">Navigation</h2>
       <ul class="mt-4">
-        <li><%= link_to("Lookbook (ViewComponent Previews)", "/lookbook") %></li>
+        <% if Rails.env.development? %>
+          <li><%= link_to("Lookbook (ViewComponent Previews)", "/lookbook") %></li>
+        <% end %>
         <li><%= link_to('#{use_mission_control ? "Jobs" : "Sidekiq"}', '/admin/jobs') %></li>
       </ul>
     </nav>
