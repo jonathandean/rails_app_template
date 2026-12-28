@@ -297,9 +297,14 @@ if rspec && File.exist?(ci_workflow)
     job.sub(/^        image: postgres$/, "        image: postgres:16")
   end
 
+  prepare_assets = !use_react && File.read("Gemfile").match?(/^\s*gem ["'](?:propshaft|sprockets-rails)["']/)
   gsub_file ci_workflow, /^        run: bin\/rails (db:test:prepare )?test(?: test:system)?$/ do |command|
     prepare_database = command.include?("db:test:prepare") && !options[:skip_active_record]
-    "        run: #{"bin/rails db:prepare && " if prepare_database}bundle exec rspec"
+    tasks = []
+    tasks << "db:prepare" if prepare_database
+    tasks << "assets:precompile" if prepare_assets
+    prepare = "bin/rails #{tasks.join(' ')} && " unless tasks.empty?
+    "        run: #{prepare}bundle exec rspec"
   end
 end
 

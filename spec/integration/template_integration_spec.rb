@@ -186,7 +186,7 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
           test_steps = test_job.fetch("steps")
           test_step = test_steps.find { |step| step["name"] == "Run tests" }
           test_command = if gemfile_includes.include?("rspec-rails")
-            "bin/rails db:prepare && bundle exec rspec"
+            react ? "bin/rails db:prepare && bundle exec rspec" : "bin/rails db:prepare assets:precompile && bundle exec rspec"
           else
             "bin/rails db:test:prepare test"
           end
@@ -252,6 +252,28 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
 
     include_examples "renders component previews",
       previews_dir: "test", script_tag: /<script src="\/assets\/application-[^"]+\.js"[^>]*type="module"/
+  end
+
+  describe "Hotwire esbuild minimal (RSpec with --skip-test, sqlite)" do
+    it "builds the JavaScript and CSS bundles on a clean checkout before running RSpec" do
+      flags = "--javascript=esbuild --css=tailwind --skip-test"
+      answers = %w[n n n n n n n n y n n n n]
+      generate_app("hotwire_esbuild_rspec", rails_flags: flags, answers: answers) do |app, stdout, stderr, status|
+        expect(status.exitstatus).to eq(0), "#{stdout[-2000..]}\n#{stderr[-2000..]}"
+
+        bundles = %w[application.js application.css].map { |file| File.join(app, "app/assets/builds", file) }
+        FileUtils.rm_f(bundles)
+        test_step = YAML.load_file(File.join(app, ".github/workflows/ci.yml"))
+          .fetch("jobs").fetch("test").fetch("steps").find { |step| step["name"] == "Run tests" }
+
+        Bundler.with_unbundled_env do
+          output, errors, result = Open3.capture3(test_step.fetch("env"), test_step.fetch("run"), chdir: app)
+          expect(result.exitstatus).to eq(0), "#{output}\n#{errors}"
+          expect(output).to match(/[1-9][0-9]* examples?, 0 failures/)
+        end
+        expect(bundles).to all(satisfy { |file| File.size?(file) })
+      end
+    end
   end
 
   # ---------------------------------------------------------------------------
