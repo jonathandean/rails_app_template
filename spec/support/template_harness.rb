@@ -113,6 +113,10 @@ class TemplateHarness
     record(:copy_file, [src, dest])
   end
 
+  def remove_file(path, options = {})
+    record(:remove_file, [path], options)
+  end
+
   def template(src, dest = src, *_opts)
     source = File.expand_path("../../#{src}", __dir__)
     content = ERB.new(File.read(source), trim_mode: "-").result(binding)
