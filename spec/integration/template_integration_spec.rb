@@ -75,6 +75,13 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
     [status.success?, stdout, stderr]
   end
 
+  def expect_rubocop_passes(app_path)
+    Bundler.with_unbundled_env do
+      output, status = Open3.capture2e("bin/rubocop", "-f", "github", chdir: app_path)
+      expect(status.success?).to be(true), output
+    end
+  end
+
   def run_in_env(app_path, env, ruby)
     stdout = stderr = nil
     Bundler.with_unbundled_env do
@@ -226,6 +233,22 @@ RSpec.describe "template.rb integration", skip: (ENV["RUN_INTEGRATION"] != "1" ?
       files_present: ["app/components/.keep", "spec/components/previews/.keep", "bin/cli", "bin/ci"]
 
     include_examples "renders component previews", previews_dir: "spec", script_tag: /<script type="importmap"/
+  end
+
+  describe "generated RuboCop checks" do
+    {
+      "Hotwire minimal" => [%w[n n y n n n n n n n n n n], ""],
+      "Hotwire minimal with Auth0, guests and RSpec" => [
+        %w[n n y n n n n y y n n n] + ["", "", "", "y", "n"], "--skip-test"
+      ]
+    }.each do |variant, (answers, extra_flags)|
+      it "passes for #{variant}" do
+        generate_app("lint_app", rails_flags: "--css=tailwind --skip-system-test #{extra_flags}", answers: answers) do |app, stdout, stderr, status|
+          expect(status.exitstatus).to eq(0), "#{stdout}\n#{stderr}"
+          expect_rubocop_passes(app)
+        end
+      end
+    end
   end
 
   # ---------------------------------------------------------------------------

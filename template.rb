@@ -225,21 +225,21 @@ copy_file "templates/application_service.rb", 'app/services/application_service.
 
 if use_react
   environment <<-'EOS'
-    config.autoload_paths += %W(
+    config.autoload_paths += %W[
       #{config.root}/app/services
       #{config.root}/lib
-    )
+    ]
   EOS
 else
   # Escape \#{config.root} so it remains literal in application.rb for
   # runtime interpolation; previews_dir is substituted now (template time).
   environment <<-EOS
-    config.autoload_paths += %W(
+    config.autoload_paths += %W[
       \#{config.root}/app/components
       \#{config.root}/#{previews_dir}/components/previews
       \#{config.root}/app/services
       \#{config.root}/lib
-    )
+    ]
   EOS
 end
 
@@ -324,7 +324,7 @@ after_bundle do
   app_uses = ->(name) { File.exist?("Gemfile") && File.read("Gemfile").match?(/^\s*gem ["']#{name}["']/) }
 
   # Define root before inertia:install so it skips adding a duplicate root 'inertia_example#index'.
-  route "root to: 'home#index'"
+  route 'root to: "home#index"'
 
   # Rails runs `solid_queue:install` after the template body, which hardcodes :solid_queue in production.rb and
   # overrides the adapter set in application.rb
@@ -404,7 +404,7 @@ after_bundle do
   if rspec
     # Setup rspec
     generate "rspec:install"
-    insert_into_file "spec/rails_helper.rb", "\n    config.include FactoryBot::Syntax::Methods", after: "RSpec.configure do |config|"
+    insert_into_file "spec/rails_helper.rb", "\n  config.include FactoryBot::Syntax::Methods", after: "RSpec.configure do |config|"
   end
 
   if is_using_postgres
@@ -417,6 +417,7 @@ after_bundle do
 
   # Example pages
   generate "controller Home index"
+  gsub_file "spec/requests/home_spec.rb", /\n\nend\n\z/, "\nend\n" if rspec && File.exist?("spec/requests/home_spec.rb")
 
   nav_markup = if use_react
  <<-EOS
@@ -474,9 +475,9 @@ AUTH0_DOMAIN="#{auth0_domain}"
 
     copy_file 'templates/auth0.rb', "config/initializers/auth0.rb"
     route <<-EOS
-    get '/auth/auth0/callback', to: 'auth0#callback'
-    get '/auth/failure', to: 'auth0#failure'
-    get '/auth/logout', to: 'auth0#logout'
+    get "/auth/auth0/callback", to: "auth0#callback"
+    get "/auth/failure", to: "auth0#failure"
+    get "/auth/logout", to: "auth0#logout"
     EOS
     copy_file "templates/auth0_controller.rb", "app/controllers/auth0_controller.rb"
     copy_file "templates/require_login.rb", "app/controllers/concerns/require_login.rb"
@@ -503,19 +504,17 @@ AUTH0_DOMAIN="#{auth0_domain}"
 
 
     generate "model User"
+    gsub_file "spec/factories/users.rb", /^[ \t]*\n/, "" if File.exist?("spec/factories/users.rb")
     migration_filename = Dir['db/migrate/*_create_users.rb'].first
     allow_guest_users = yes_default?("Do you want to support guest user accounts?", default: false, use_defaults: use_defaults)
-    migration_code = <<-EOS
-
-      t.string :auth0_id, null: #{allow_guest_users ? 'true': 'false'}, index: { unique: true }
-    EOS
+    migration_code = "      t.string :auth0_id, null: #{allow_guest_users}, index: { unique: true }\n"
     if is_using_postgres
       insert_into_file migration_filename, ", id: :uuid", after: "create_table :users"
     else
       insert_into_file migration_filename, ", id: :string", after: "create_table :users"
       insert_into_file "app/models/user.rb", "\n  before_create { self.id ||= SecureRandom.uuid }", after: "ApplicationRecord"
     end
-    insert_into_file migration_filename, migration_code, before: "t.timestamps"
+    insert_into_file migration_filename, migration_code, before: /^ +t\.timestamps/
     if allow_guest_users
       guest_method = <<-EOS
 
@@ -526,8 +525,6 @@ EOS
       insert_into_file "app/models/user.rb", guest_method, after: "ApplicationRecord"
 
       guest_login_method = <<-EOS
-
-
   def guest_login
     user = User.create!
     session[:user_id] = user.id
@@ -537,8 +534,8 @@ EOS
   end
 
 EOS
-      insert_into_file "app/controllers/auth0_controller.rb", guest_login_method, before: "def failure"
-      route "post '/auth/guest_login' => 'auth0#guest_login', as: 'guest_login'"
+      insert_into_file "app/controllers/auth0_controller.rb", guest_login_method, before: "  def failure"
+      route 'post "/auth/guest_login", to: "auth0#guest_login", as: "guest_login"'
     end
 
     # Example pages/controllers
